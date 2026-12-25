@@ -18,6 +18,58 @@ LumaBox is a slimmed-down, rebranded macOS fork of Yingxia (映匣) built for on
 > [!NOTE]
 > This is an unofficial lite fork. It does not connect to any service operated by the original project.
 
+## Download and install
+
+Ready-to-run packages are attached to the [v1.0 Release](https://github.com/vagtio/LumaBox/releases/tag/v1.0):
+
+| Package | Size | Link |
+| --- | ---: | --- |
+| DMG installer (recommended) | 86 MB | [LumaBox-1.0-macOS-arm64.dmg](https://github.com/vagtio/LumaBox/releases/download/v1.0/LumaBox-1.0-macOS-arm64.dmg) |
+| ZIP archive | 81 MB | [LumaBox-1.0-macOS-arm64.zip](https://github.com/vagtio/LumaBox/releases/download/v1.0/LumaBox-1.0-macOS-arm64.zip) |
+
+### 安装运行说明（中文）
+
+1. 打开 [Releases v1.0](https://github.com/vagtio/LumaBox/releases/tag/v1.0)，下载 `LumaBox-1.0-macOS-arm64.dmg`
+2. 双击打开 DMG，将 **LumaBox.app** 拖入「应用程序 / Applications」文件夹
+3. 首次启动：在「应用程序」中右键点击 LumaBox → **打开**，在系统提示中再次点「打开」
+   （应用使用 ad-hoc 签名，未做 Apple 公证，因此首次会被 Gatekeeper 拦截）
+4. 如果提示「已损坏，无法打开」或无法验证开发者，在终端执行：
+
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/LumaBox.app
+   ```
+
+   然后重新打开应用
+5. 打开应用后进入 **点播源**，点击添加订阅，输入你的 TVBox JSON / M3U / TXT 订阅地址
+6. 在 **发现** 页浏览豆瓣热榜，点击任意封面会直接跳到搜索页并搜索全部来源
+7. 如需 JavaScript / Python 蜘蛛源，在 **设置 → 可选运行时** 中点击安装（优先使用本机 Node 22+/Python 3.12）
+8. 在 **设置 → 播放** 中可设置默认窗口大小、**默认填满窗口**、画质、字幕、倍速等
+
+系统要求：**macOS 15 或更高版本，Apple Silicon（arm64）**。
+
+SHA-256：
+
+- DMG: `729c8044c93c57ae860812b31e6c579cdcbc0b5035b65cb6fbb062df83776f58`
+- ZIP: `a43b0d215255d362fa5f96532bd7218b97cdca53b8bde4feec68fb5eab163faa`
+
+### Install with DMG (English)
+
+1. Download `LumaBox-1.0-macOS-arm64.dmg` from the [v1.0 Release](https://github.com/vagtio/LumaBox/releases/tag/v1.0).
+2. Open the DMG and drag **LumaBox.app** to **Applications**.
+3. On first launch, right-click **LumaBox** in Applications and choose **Open**, then confirm **Open** again (the build is ad-hoc signed, not notarized).
+4. If macOS says the app is damaged or cannot be verified, run:
+
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/LumaBox.app
+   ```
+
+5. Open **Sources** in the app and add a TVBox JSON / M3U / TXT subscription URL.
+6. Open **Discover**, click a cover to search all sources directly, or browse **Sources**.
+7. Install optional JavaScript/Python runtimes from **Settings → Optional Runtimes** if a source needs them.
+8. Playback defaults (window size, **Fill Window by Default**, quality, subtitles, speed) live in **Settings → Playback**.
+
+Requires **macOS 15+ on Apple Silicon (arm64)**.
+
 ## Features
 
 | Area | What LumaBox does |
