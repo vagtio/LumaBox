@@ -208,7 +208,7 @@ public struct Site: Identifiable, Codable, Hashable, Sendable {
     /// The viewer's note on it (`SourceAliases`).
     public internal(set) var note: String? = nil
     public var id: String { key }
-    /// Music/audiobook sources: the lite 看剧 build leaves them out of source lists and search.
+    /// Music/audiobook sources: the lite build leaves them out of source lists and search.
     public var isMusicSource: Bool {
         let words = ["音乐", "歌曲", "歌会", "有声", "听书", "听友", "电台", "广播", "播客", "音频", "静听", "助眠"]
         if words.contains(where: { name.contains($0) }) { return true }
