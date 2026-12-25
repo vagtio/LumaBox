@@ -4,7 +4,7 @@
 
 <h1 align="center">LumaBox</h1>
 
-<p align="center"><strong>A focused, fast, native macOS player for TVBox sources.</strong></p>
+<p align="center"><strong>A fast, native macOS player for TVBox sources.</strong></p>
 
 <p align="center">
   <img alt="Platform" src="https://img.shields.io/badge/platform-macOS%2015%2B%20arm64-1c1c1e">
@@ -13,157 +13,71 @@
   <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0-8e8e93">
 </p>
 
-LumaBox is a slimmed-down, rebranded macOS fork of Yingxia built for one job: watching video from TVBox subscriptions. It removes the account, community, update, telemetry, sync and non-video features, cuts the app from ~578 MB to ~130 MB, and focuses on fast search, fast plugin startup, and fast playback start. Prebuilt DMG/ZIP packages are published on the GitHub Releases page.
-
-> [!NOTE]
-> This is an unofficial lite fork. It does not connect to any service operated by the original project.
+LumaBox plays video from TVBox subscriptions: Discover, multi-source search, catalog browsing, playback, history, favorites and offline downloads. Prebuilt DMG/ZIP packages are on the GitHub Releases page.
 
 ## Features
 
-| Area | What LumaBox does |
-| --- | --- |
-| Discover | Douban hot movies, TV shows and variety only; opens instantly with no TMDB carousel or worker fetches |
-| Direct search | Clicking any cover searches all subscribed sources directly — no intermediate title page |
-| Sources | Browse catalogs, search, switch sources, manage subscriptions |
-| Library | Playback history, favorites, offline downloads |
-| Detail page | Lines, episodes, synopsis, Douban match, caching, source switching |
-| Player | Native Mac window, AVPlayer/libmpv, HLS, PiP, subtitles, audio tracks, speed, skip intro/outro |
-| Window options | Default window size, **Fill Window by Default**, aspect ratio, float on top, playback info |
-| Optional runtimes | JavaScript/Python spider support installed on demand; uses local Node 22+/Python 3.12 when available |
-| Privacy | No account, no iCloud sync, no announcements, no update checks, no error/telemetry reporting |
+- **Discover**: Douban hot movies, TV shows and variety; clicking a cover searches all subscribed sources directly.
+- **Search**: concurrent source lanes (QuickJS JavaScript in-process, shared Python host on macOS, JAR plugins, CMS APIs), warm-source priority, 22 s search cap and 5-minute result cache.
+- **Sources**: TVBox JSON / M3U / TXT subscriptions, catalogs, search, source health and automatic cooldowns.
+- **Player**: native Mac window, AVPlayer/libmpv, HLS, PiP, subtitles, audio tracks, speed, skip intro/outro, fill-window and aspect-ratio options.
+- **Library**: playback history, favorites and offline downloads.
+- **Optional runtimes**: JavaScript/Python spider support installed on demand; Node 22+/Python 3.12 is used when available.
+- **Privacy**: no account, no iCloud sync, no announcements, no update checks, no telemetry.
 
-### Removed from the original app
+## Download and use
 
-- Watch Now and Global Search sidebar entries (Discover and Sources remain)
-- Music, Live TV, Manga, Novels, RSS, Cloud Files, Play On/DLNA
-- Account, community notes, audience pages, supporters, contributors, feedback, Telegram links
-- Announcements, in-app updates, Sparkle update checks, error reports, play stats reporting
-- Trakt, iCloud sync, original TMDB Workers, metadata proxy, AI upscaling/voice extras
+1. Download `LumaBox-1.0-macOS-arm64.dmg` (or `.zip`) from [Releases](https://github.com/vagtio/LumaBox/releases).
+2. Drag `LumaBox.app` to **Applications**.
+3. First launch: right-click `LumaBox.app` → **Open**. If macOS blocks it, run:
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/LumaBox.app
+   ```
+4. Open **Sources** and add a TVBox JSON / M3U / TXT subscription URL.
+5. Browse **Discover**, or click any cover to search all sources.
+6. Optional runtimes can be installed from **Settings → Optional Runtimes**.
 
-## Performance work
-
-### Search
-
-- Separate lanes for Java, JavaScript, Python, CatPawOpen (Node) and native/CMS API sources
-- Mac JavaScript sources run in-process on QuickJS (the engine iOS/tvOS use), with automatic Node fallback for scripts that need Node-only APIs: no interpreter process per source, low memory, instant source startup
-- Mac Python sources share one long-lived host process (multi-source sessions like the embedded iOS host) instead of a Python process per source; the old three-session cache no longer restarts them every search
-- Mac search widths tuned to each runtime's cost: Java 50, Python 20 (one shared host), JavaScript 15 (QuickJS), CatPawOpen bundles 8; CMS/API concurrency 12
-- JavaScript/Python/CatPawOpen/Java responses wake waiters on filesystem events or host signals instead of 20–50 ms polling
-- Warm JAR sources answer first in a new search; warm-up keys include already-open Java spiders
-- Search wall cap reduced from 35 s to 22 s; per-plugin search timeout 22 s
-- Search slots release after 12 s so a slow source never blocks the rest of the batch
-- Sources that time out at the wall cap are recorded and cooled down; repeated dead sources are skipped
-- 5-minute on-disk search result reuse for identical keywords
-
-### Detail page
-
-- Detail answers cached on disk for 1 hour and shared while in flight
-- Hovering a search result prefetches its detail after 140 ms
-- Top 3 results are prefetched as soon as a search completes
-- Title, poster, facts and synopsis render immediately from the list item; episodes/lines fill in when ready
-
-### Playback start
-
-- Plugin `play` request deadline cut from 60 s to 10 s
-- Failed/timed-out line automatically falls back to the next line of the same source once
-- First episode's playback URL for the active line is prefetched when the detail page opens or line changes (45 s cache)
-- HLS opening budget 45 s → 8 s, hedged second request 10 s → 2.5 s
-- Subsequent HLS playlist timeout 8 s → 5 s
-- A line refused with 403/404 at position 0 switches immediately instead of re-requesting the same URL
-
-### Plugin loading
-
-- Spider initialization for one JAR archive runs concurrently (up to 12 sources on a multi-core Mac, 6 by default on embedded hosts)
-- The shared JVM keeps up to 64 opened spiders per archive instead of 24, so a large subscription does not re-init most sources on every search
-- The Mac JVM host reuses worker threads, signals READY/DONE on stdout (no 20 ms response-file polling), disables explicit GC pauses, and reuses the plugin archive's cached SHA-256/MD5 instead of re-hashing the JAR for every source request
-- Mac startup warms the JVM, shared plugin runtime, last-watched source and first 4 eligible JAR sources
-- Background ahead-of-time class conversion converts up to 300 likely classes per archive and persists them
-- JavaHost JRE and jar set are stripped/minimized; conversion cache lives under `~/Library/Application Support/com.lumabox.data/EmbeddedPlugins/Converted`
-
-### Package size
-
-| Component | Before | After | Change |
-| --- | ---: | ---: | --- |
-| App bundle | ~578 MB | **~130 MB** | Removed features, runtimes, assets; stripped |
-| Main executable | 73 MB | **60 MB** | `-Osize` + strip |
-| `Assets.car` | 17 MB | **2.6 MB** | `assetutil` thinning, SF Symbol fallback |
-| JavaHost | 73 MB | **56 MB** | Stripped JRE + removed BC/SMB/WebDAV/Kotlin serialization jars |
-| `RuntimePayloads.tar.xz` | 6.9 MB | **5.9 MB** | Pruned tests/type stubs/metadata, stripped Python `.so`, `xz -9e` |
-| Localization bundle | 3.3 MB | **2.4 MB** | Dropped unused locales and non-viewing script assets; binary `.strings` plists |
-| JavaHost JRE | — | **stripped** | Removed unused `keytool`/`jwebserver`/`jrt-fs.jar` tools |
-| App icon | — | **code-generated** | `Scripts/make-lite-icon.swift` |
+Requires macOS 15+ on Apple Silicon (arm64).
 
 ## Build
 
-### Requirements
-
-- macOS 15+ on Apple Silicon (scripts currently target `arm64`)
-- Xcode Command Line Tools (full Xcode not required)
-- Swift 6 toolchain
-- JDK 21 with `jlink` for repackaging JavaHost's JRE
-- `git`, `python3`, and `pkg-config` for building static libraries
-
-### 1. Build static libraries
+Requirements: macOS 15+ arm64, Xcode Command Line Tools, Swift 6, JDK 21 with `jlink`, `git`, `python3` and `pkg-config`.
 
 ```bash
+# 1. Build static libraries (cached under ~/Library/Caches/tvbox-*)
 Scripts/build-apple-ffmpeg.sh
 Scripts/build-apple-libass.sh
 MPV_SLICES=macos-arm64 Scripts/build-apple-mpv.sh
-```
 
-Outputs are cached under `~/Library/Caches/tvbox-*` and symlinked into `build/*/*.xcframework`.
-
-### 2. Package LumaBox.app
-
-```bash
-SDK=/path/to/MacOSX.sdk \
+# 2. Package the app over an existing LumaBox.app template bundle
+SDK=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk \
 JDK_HOME=/path/to/jdk-21/Contents/Home \
-APP=/path/to/LumaBox.app \
+SOURCE_APP=/path/to/template/LumaBox.app \
+APP=/path/to/output/LumaBox.app \
 bash Scripts/build-lite.sh
-```
 
-The script builds the `LumaBox` product with `-Osize`, fixes the Command Line Tools SDK version stamp, strips the binary, thins `Assets.car`, prunes JavaHost jars/JRE, optimizes runtime payloads, generates the icon with `Scripts/make-lite-icon.swift`, updates `Info.plist`/localizations, and ad-hoc signs the app.
-
-> [!IMPORTANT]
-> `build-lite.sh` operates on an existing `LumaBox.app` template bundle (providing `Assets.car`, JavaHost, etc.) rather than creating a bundle from an empty folder. Override `APP` to point at your template.
-
-### 3. Run
-
-```bash
+# 3. Run
 open "/Applications/LumaBox.app"
 ```
 
-If Gatekeeper blocks the ad-hoc signed app:
-
-```bash
-xattr -dr com.apple.quarantine "/Applications/LumaBox.app"
-```
-
-## Usage
-
-1. Open **Sources** and add a TVBox JSON / M3U / TXT subscription URL.
-2. Browse **Discover** or click a cover to search all sources immediately.
-3. Open a result, pick a line and episode, and press **Play**.
-4. If a source needs JavaScript or Python, install it from **Settings → Optional Runtimes**.
-5. Tune playback defaults in **Settings → Playback**, including **Default Window Size** and **Fill Window by Default**.
+`build-lite.sh` builds the `LumaBox` product with `-Osize`, strips the binary, thins `Assets.car`, slims JavaHost/JRE and runtime payloads, packages current host scripts, regenerates the icon and ad-hoc signs the app. On recent Command Line Tools use the `MacOSX26.5.sdk` path above; newer SDKs require Xcode's SwiftUI macro plugin.
 
 ## Project layout
 
 ```text
-App/                    SwiftUI macOS app (views, player, settings, plugin bridges)
+App/                    SwiftUI macOS app (views, player, settings, bridges)
 Sources/
-  LumaBoxCore/          Search, detail, playback, subscription, plugin host, caches
-  LumaBoxData/          Shared data models (formerly WidgetData)
+  LumaBoxCore/          Search, detail, playback, subscriptions, plugin hosts, caches
+  LumaBoxData/          Shared data models
   TVMedia/              FFmpeg wrapper
   TVMPV/                libmpv wrapper
   LumaBoxProbe/         Debug probe tool
 Runtime/
-  JavaHost/             Java plugin host source (tvbox.runtime compatibility package)
-  ScriptHost/           Node.js spider host
-  NodeHost/, PythonHost/
-Vendor/                 Open-source sources and patches (QuickJS, DEX, SMB, MPV patches)
+  JavaHost/             Java plugin host (tvbox.runtime compatibility)
+  ScriptHost/, NodeHost/, PythonHost/
+Vendor/                 QuickJS, DEX, SMB, FFmpeg/libmpv patches
 Config/macOS/           macOS icon source assets
-Scripts/                build-lite.sh, build-apple-*.sh, make-lite-icon.swift, lite-assets.txt
+Scripts/                build-lite.sh, build-apple-*.sh, make-lite-icon.swift
 Package.swift
 ```
 
@@ -176,24 +90,13 @@ Package.swift
 | Downloads | `~/Library/Application Support/com.lumabox.macos/Downloads` |
 | Optional runtimes | `~/Library/Application Support/com.lumabox.macos/OptionalRuntimes` |
 
-LumaBox does not read or send data to the original project. Discover calls Douban's public API; playback contacts only your subscribed sources and their video CDNs. Optional Node.js/Python runtimes download official distribution archives only after you explicitly choose **Install**.
+## Credits
 
-## Ideas and credits
+Built with reference to TVBox/FongMi, AVBox, IINA/VLC, OkHttp/Happy Eyeballs, mpv/FFmpeg/libass, QuickJS, unidbg/Unicorn/Keystone/Capstone, and the original Yingxia project (GPL-3.0; see `LICENSE`).
 
-LumaBox's lite rebuild and performance work reference established open-source projects:
+## Limitations
 
-- **TVBox / FongMi**: TVBox JSON subscriptions, `spider.jar` plugin ecosystem, multi-source search and line switching
-- **AVBox**: concurrent source search and timeout/slot scheduling ideas
-- **IINA / VLC**: native macOS playback window behavior (fill window, default size, aspect ratio, float on top)
-- **ExoPlayer / OkHttp / Happy Eyeballs**: short timeouts, hedged requests, connection reuse, fast failure
-- **mpv / FFmpeg / libass / FreeType / HarfBuzz / FriBidi**: decoding, HLS and subtitle rendering
-- **QuickJS / unidbg / Unicorn / Keystone / Capstone / DEX tooling**: script spiders and Android native plugin compatibility
-- **Yingxia**: original plugin host and player foundation (GPL-3.0; see `LICENSE`)
-
-## Known limitations
-
-- Packaging scripts target macOS `arm64` only; iOS/iPadOS/tvOS targets are not maintained in this lite fork
-- Ad-hoc signed builds may require right-click → Open on first launch
-- Third-party `spider.jar` compatibility depends on each plugin; slow source sites are handled with short timeouts, line fallback and cooldowns
-- JavaHost keeps the internal `tvbox.runtime` package name for compatibility with existing plugins
-- Building requires a local `LumaBox.app` template bundle (see Build)
+- Packaging targets macOS `arm64` only.
+- Ad-hoc signed builds may need right-click → Open on first launch.
+- Third-party `spider.jar` compatibility depends on each plugin.
+- JavaHost keeps the `tvbox.runtime` package name for plugin compatibility.
