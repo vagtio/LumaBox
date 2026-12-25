@@ -23,7 +23,7 @@ private struct SearchWidthValues: DynamicProperty {
 }
 
 private extension SearchWidths.Lane {
-    /// The runtime's name as source authors know it; the Mac runs JavaScript in Node, not QuickJS.
+    /// The runtime's name as source authors know it; the Mac runs JavaScript on QuickJS (Node fallback).
     var label: String {
         #if os(macOS)
         self == .javascript ? "JavaScript" : title

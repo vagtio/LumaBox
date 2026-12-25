@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 SDK="${SDK:-/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk}"
 SOURCE_APP="${SOURCE_APP:-/Applications/LumaBox.app}"
 APP="${APP:-$PWD/build/LumaBox.app}"
-JDK_HOME="${JDK_HOME:-$(/usr/libexec/java_home -v 21 2>/dev/null || true)}"
+JDK_HOME="${JDK_HOME:-${JAVA_HOME:-$(/usr/libexec/java_home -v 21 2>/dev/null || true)}}"
 
 swift build -c release --product LumaBox --sdk "$SDK" -Xswiftc -Osize
 # The CLT build stamps SDK 15.0 in LC_BUILD_VERSION; macOS 27 then runs AppKit/SwiftUI in an old
@@ -58,7 +58,7 @@ if [ -d "$SOURCE_APP/Contents/Resources/ScriptHost" ] && [ -d "$SOURCE_APP/Conte
   cp "$SOURCE_APP/Contents/Resources/PythonHost/host.py" "$SOURCE_APP/Contents/Resources/PythonHost/cancellation.py" "$SOURCE_APP/Contents/Resources/PythonHost/spider.sb" "$PAYLOAD/PythonHost/"
   cp -R "$SOURCE_APP/Contents/Resources/PythonHost/base" "$SOURCE_APP/Contents/Resources/PythonHost/site-packages" "$PAYLOAD/PythonHost/"
   rm -f "$APP/Contents/Resources/RuntimePayloads.tar.gz"
-  tar -cJf "$APP/Contents/Resources/RuntimePayloads.tar.xz" -C "$PAYLOAD" ScriptHost PythonHost
+  XZ_OPT=-9e tar -cJf "$APP/Contents/Resources/RuntimePayloads.tar.xz" -C "$PAYLOAD" ScriptHost PythonHost
   rm -rf "$PAYLOAD"
 else
   echo "source LumaBox.app not found; re-optimizing existing RuntimePayloads.tar.xz" >&2
@@ -68,12 +68,25 @@ fi
 if [ -f "$APP/Contents/Resources/RuntimePayloads.tar.xz" ]; then
   PAYLOAD="$(mktemp -d)"
   tar -xJf "$APP/Contents/Resources/RuntimePayloads.tar.xz" -C "$PAYLOAD"
+  # Always package this checkout's host scripts: the template app may carry an older copy.
+  if [ -f Runtime/PythonHost/host.py ]; then cp Runtime/PythonHost/host.py "$PAYLOAD/PythonHost/host.py"; fi
+  if [ -f Runtime/PythonHost/cancellation.py ]; then cp Runtime/PythonHost/cancellation.py "$PAYLOAD/PythonHost/cancellation.py"; fi
+  if [ -d Runtime/PythonHost/base ]; then
+    mkdir -p "$PAYLOAD/PythonHost/base"
+    cp -R Runtime/PythonHost/base/. "$PAYLOAD/PythonHost/base/"
+  fi
+  if [ -f Runtime/sandbox/spider.sb ]; then
+    cp Runtime/sandbox/spider.sb "$PAYLOAD/PythonHost/spider.sb"
+    cp Runtime/sandbox/spider.sb "$PAYLOAD/ScriptHost/spider.sb"
+  fi
+  if [ -f Runtime/ScriptHost/host.mjs ]; then cp Runtime/ScriptHost/host.mjs "$PAYLOAD/ScriptHost/host.mjs"; fi
   find "$PAYLOAD" -name __pycache__ -type d -prune -exec rm -rf {} +
   find "$PAYLOAD" -name '*.dist-info' -type d -prune -exec rm -rf {} +
   rm -rf "$PAYLOAD/PythonHost/site-packages/Crypto/SelfTest" \
          "$PAYLOAD/PythonHost/site-packages/certifi/tests" \
          "$PAYLOAD/PythonHost/site-packages/lxml/includes"
-  find "$PAYLOAD/PythonHost/site-packages" -name '*.pyx' -delete
+  find "$PAYLOAD/PythonHost/site-packages" -type f \( -name '*.pyx' -o -name '*.pxd' -o -name '*.pxi' -o -name '*.pyi' \) -delete
+  find "$PAYLOAD/PythonHost/site-packages" -type d \( -name tests -o -name testing \) -prune -exec rm -rf {} +
   while IFS= read -r -d '' f; do
     if file "$f" | grep -q 'Mach-O'; then
       strip -x "$f" 2>/dev/null || true
@@ -81,18 +94,32 @@ if [ -f "$APP/Contents/Resources/RuntimePayloads.tar.xz" ]; then
     fi
   done < <(find "$PAYLOAD/PythonHost/site-packages" -name '*.so' -type f -print0)
   rm -f "$APP/Contents/Resources/RuntimePayloads.tar.xz"
-  tar -cJf "$APP/Contents/Resources/RuntimePayloads.tar.xz" -C "$PAYLOAD" ScriptHost PythonHost
+  XZ_OPT=-9e tar -cJf "$APP/Contents/Resources/RuntimePayloads.tar.xz" -C "$PAYLOAD" ScriptHost PythonHost
   rm -rf "$PAYLOAD"
 fi
 
+# Pick up the Java host built by Scripts/build-java-host.sh (new host.jar and dependency jars).
+if [ -f build/JavaHost/host.jar ] && [ -d build/JavaHost/lib ]; then
+  mkdir -p "$APP/Contents/Resources/JavaHost/lib"
+  cp build/JavaHost/host.jar "$APP/Contents/Resources/JavaHost/host.jar"
+  for library in build/JavaHost/lib/*.jar; do cp "$library" "$APP/Contents/Resources/JavaHost/lib/$(basename "$library")"; done
+  for stale in "$APP/Contents/Resources/JavaHost/lib"/*.jar; do
+    [ -e "$stale" ] && [ ! -e "build/JavaHost/lib/$(basename "$stale")" ] && rm -f "$stale"
+  done
+fi
 # Shrink the JRE for JavaHost with jlink (75M -> ~38M): no java.desktop (no GUI in the host).
 if [ -x "$JDK_HOME/bin/jlink" ]; then
   JRE="$(mktemp -d)"
+  COMPRESS=zip-6
+  if "$JDK_HOME/bin/jlink" --add-modules java.base --compress=zip-9 --output "$JRE/probe" >/dev/null 2>&1; then COMPRESS=zip-9; fi
+  rm -rf "$JRE/probe"
   "$JDK_HOME/bin/jlink" --add-modules java.base,java.datatransfer,java.xml,java.prefs,java.logging,java.management,java.security.sasl,java.naming,jdk.charsets,jdk.crypto.ec,jdk.httpserver,jdk.unsupported,jdk.zipfs \
-    --compress=zip-6 --no-header-files --no-man-pages --strip-debug --output "$JRE/jre" >/dev/null
+    --compress="$COMPRESS" --no-header-files --no-man-pages --strip-debug --output "$JRE/jre" >/dev/null
   rm -rf "$APP/Contents/Resources/JavaHost/jre"
   cp -R "$JRE/jre" "$APP/Contents/Resources/JavaHost/jre"
-  rm -rf "$JRE" "$APP/Contents/Resources/JavaHost/jre/legal"
+  rm -rf "$JRE" "$APP/Contents/Resources/JavaHost/jre/legal" \
+    "$APP/Contents/Resources/JavaHost/jre/bin/keytool" "$APP/Contents/Resources/JavaHost/jre/bin/jwebserver" \
+    "$APP/Contents/Resources/JavaHost/jre/lib/jrt-fs.jar"
 fi
 
 # Strip debug symbols from the JRE's dylibs and launchers (ad-hoc signed again below).
@@ -168,6 +195,12 @@ for loc in ja.lproj ko.lproj; do
 done
 # The app's own UI strings live in LumaBox_LumaBoxCore.bundle; drop old template lproj leftovers.
 find "$APP/Contents/Resources" -maxdepth 1 -type d -name '*.lproj' -exec rm -rf {} +
+# Binary .strings load faster and take roughly half the space of the text files.
+find "$APP/Contents/Resources/LumaBox_LumaBoxCore.bundle" -name '*.strings' -print0 | while IFS= read -r -d '' f; do
+  cp "$f" "$f.text"
+  plutil -convert binary1 "$f"
+  if [ "$(stat -f%z "$f")" -lt "$(stat -f%z "$f.text")" ]; then rm -f "$f.text"; else mv -f "$f.text" "$f"; fi
+done
 
 # Thin Assets.car: keep the watching UI's Kubai/menu/sidebar/rating artwork; drop removed features,
 # alternate app-icon artwork, vinyl music art and old app-icon renditions.

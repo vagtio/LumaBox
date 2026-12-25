@@ -22,7 +22,10 @@ extension Site {
         #if os(macOS)
         let hasPlugin = jarURL != nil || raw["jar"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
         switch runtime {
-        case .javascript, .python: return LocalJarHost.available(runtime)
+        case .javascript:
+            if isCatPawOpen { return LocalJarHost.available(.javascript) }
+            return ScriptRuntime.available || LocalJarHost.scriptAvailable
+        case .python: return SharedPythonHost.available
         case .jar: return hasPlugin && EmbeddedJarHost.available
         case .api, .unsupported: return false
         }

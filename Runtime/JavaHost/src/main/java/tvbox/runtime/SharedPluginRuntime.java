@@ -12,7 +12,7 @@ import org.json.JSONObject;
  * class loader per archive, so the static host state below belongs to this archive alone.
  */
 public final class SharedPluginRuntime {
-    private static final int SOURCE_LIMIT = 24;
+    private static final int SOURCE_LIMIT = Math.max(8, Integer.getInteger("lumabox.sourceLimit", 24));
     private record Source(HostSession session, CloudDriveBridge bridge, Path cache, OpeningGate requests) {}
     private final NativeProbe.StandardRuntime runtime;
     private final LinkedHashMap<String, Source> sources = new LinkedHashMap<>(16, 0.75f, true);

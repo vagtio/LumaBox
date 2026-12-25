@@ -229,6 +229,11 @@ final class DiagnosticOutput: @unchecked Sendable {
         guard !partial.isEmpty || truncated else { return }
         let line = String(decoding: partial, as: UTF8.self), cut = truncated
         partial.removeAll(keepingCapacity: true); truncated = false
+        // Routine host lifecycle lines duplicate the structured jar.request / search records; dropping them keeps
+        // a search from writing hundreds of extra log entries to disk.
+        if line.hasPrefix("PLUGIN_REQUEST ") || line.hasPrefix("PLUGIN_SOURCE_READY ") || line.hasPrefix("PLUGIN_RUNTIME_READY ") {
+            skipped(); return
+        }
         if Self.isFrame(line) {
             frames += 1
             if frames > Self.framesKept { return }

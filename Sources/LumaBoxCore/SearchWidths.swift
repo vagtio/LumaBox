@@ -32,8 +32,14 @@ public enum SearchWidths {
 
     public static func defaultWidth(_ lane: Lane) -> Int {
         #if os(macOS)
-        if lane == .java { return 50 }
-        return 30
+        // JavaScript runs in-process on QuickJS (no interpreter process per source), Python shares one host process,
+        // and CatPawOpen bundles each own a Node process: widths follow that cost, not the old process-per-source model.
+        switch lane {
+        case .java: return 50
+        case .javascript: return 15
+        case .python: return 20
+        case .node: return 8
+        }
         #else
         return lane == .java ? 5 : 20
         #endif

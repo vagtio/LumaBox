@@ -2,6 +2,14 @@ import Foundation
 import CryptoKit
 import QuickJS
 
+/// A script answer that failed, with the envelope's error code: sources fail the same way on QuickJS and Node, while
+/// a `script_error` or an engine-start failure is where the Mac retries on Node.
+public struct ScriptRuntimeFailure: LocalizedError, Sendable {
+    public let code: String
+    public let message: String
+    public var errorDescription: String? { message }
+}
+
 /// Runs LumaBox JavaScript sources in-process on QuickJS, the engine Android LumaBox uses, so they
 /// work on iOS and tvOS where no separate script process can be started. Each source keeps its
 /// own runtime on its own large-stack thread; the LumaBox environment comes from ScriptAssets.
@@ -69,25 +77,34 @@ public actor ScriptRuntime {
     }
 
     public func request(site: Site, scriptURL: URL, params: [String: String], http: HTTPClient, origin: URL) async throws -> [String: JSONValue] {
+        do { return try await requestChecked(site: site, scriptURL: scriptURL, params: params, http: http, origin: origin) }
+        catch let failure as ScriptRuntimeFailure { throw TVError.unsupported(failure.message) }
+    }
+
+    /// Like `request`, but keeps the envelope's `errorCode`, so the Mac can tell a site's own failure from a script
+    /// that needs Node's larger JavaScript environment and fall back to the Node host only for the latter.
+    public func requestChecked(site: Site, scriptURL: URL, params: [String: String], http: HTTPClient, origin: URL) async throws -> [String: JSONValue] {
         let started = ContinuousClock.now
         let (key, session) = try await self.session(site: site, scriptURL: scriptURL, origin: origin, http: http)
         defer { release(key) }
         let envelope = try await session.call(params, drives: DriveAccess.call?.payload ?? .object([:]))
         DriveAccess.call?.absorb(envelope)
         if let message = PluginFailure.message(envelope) {
+            let code = envelope["errorCode"]?.string ?? "script_error"
             // The spider can keep a promise whose last callback was cancelled. Once QuickJS finds no way
             // to settle it, retire this session after its callers finish. Never replay a source action (#8022).
-            if envelope["errorCode"]?.string == "stranded_promise", sessions[key] === session {
+            if code == "stranded_promise", sessions[key] === session {
                 retired.insert(key)
             }
             Diagnostics.shared.record(.error, "script.request", PluginFailure.diagnostic(source: site.key, envelope))
-            throw TVError.unsupported(message)
+            throw ScriptRuntimeFailure(code: code, message: message)
         }
         guard let text = envelope["result"]?.string, !text.isEmpty else {
-            throw TVError.unsupported(L10n.text("The plugin returned no content. Try another source."))
+            throw ScriptRuntimeFailure(code: "source_empty", message: L10n.text("The plugin returned no content. Try another source."))
         }
         Diagnostics.shared.record(.info, "script.request", "source=\(site.key) completed duration=\(started.duration(to: .now)) bytes=\(text.utf8.count)")
-        return try JSONDecoder().decode([String: JSONValue].self, from: Data(text.utf8))
+        do { return try JSONDecoder().decode([String: JSONValue].self, from: Data(text.utf8)) }
+        catch { throw ScriptRuntimeFailure(code: "script_error", message: error.localizedDescription) }
     }
 
     /// The source's ext as the script receives it. The text is also part of the session key, so the same ext must
@@ -134,7 +151,10 @@ public actor ScriptRuntime {
             fingerprints[address] = fingerprint
         }
         let profile = ScriptAssets.profiles.appendingPathComponent(PluginChecksum.sha256(Data((site.key + "\n" + origin.absoluteString).utf8)), isDirectory: true)
-        let session = try await ScriptSession.start(api: scriptURL.absoluteString, key: site.sourceKey, ext: ext, profile: profile, label: site.key)
+        let session: ScriptSession
+        do { session = try await ScriptSession.start(api: scriptURL.absoluteString, key: site.sourceKey, ext: ext, profile: profile, label: site.key) }
+        catch is CancellationError { throw CancellationError() }
+        catch { throw ScriptRuntimeFailure(code: "script_error", message: error.localizedDescription) }
         sessions[key] = session
         scripts[key] = scriptURL.absoluteString
         recent.append(key)

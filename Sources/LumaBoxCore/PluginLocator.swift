@@ -95,8 +95,8 @@ public actor PluginLocator {
     }
 
     private func classNames(in url: URL, http: HTTPClient) async -> Set<String>? {
-        guard let data = try? await PluginDownloads.shared.data(at: url, http: http) else { unreadable.insert(url); return nil }
-        let digest = PluginChecksum.sha256(data)
+        guard let package = try? await PluginDownloads.shared.package(at: url, http: http) else { unreadable.insert(url); return nil }
+        let data = package.data, digest = package.sha256
         if let known = classes[digest] { return known }
         let names = Self.spiderClasses(inArchive: data)
         classes[digest] = names

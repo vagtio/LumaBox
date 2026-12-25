@@ -93,6 +93,12 @@ def write_json(path, value):
     os.replace(path + '.tmp', path)
 
 
+def write_text(path, text):
+    with open(path + '.tmp', 'w', encoding='utf-8') as stream:
+        stream.write(text)
+    os.replace(path + '.tmp', path)
+
+
 class RemoteFailure(Exception):
     def __init__(self, host, status, message):
         super().__init__(message)
@@ -1314,6 +1320,28 @@ def restart(profile):
     return bool(closing)
 
 
+def restart_all():
+    """Closes every idle source in the shared Mac host (cloud accounts changed or the plugin cache cleared)."""
+    closing = []
+    with _slots_lock:
+        for key, slot in list(_slots.items()):
+            if slot.users or not slot.lock.acquire(blocking=False):
+                continue
+            try:
+                del _slots[key]
+                if slot.session:
+                    closing.append(slot.session)
+                    slot.session = None
+            finally:
+                slot.lock.release()
+    for session in closing:
+        try:
+            session.close()
+        except Exception as error:
+            log('PY_RESTART_CLOSE_FAILED', error)
+    return bool(closing)
+
+
 def trim():
     """Closes every source with no request under way or waiting and nothing played through its proxy in the last five
     minutes, and collects what they held: the spider, its modules and thread pools, and the last response its proxy
@@ -1396,7 +1424,62 @@ def _recheck_cap(keep=None, keep_session=None):
             log('PY_RETIRE_CLOSE_FAILED', error)
 
 
+def host_mode(root):
+    """The Mac's shared Python host (`--host ROOT`): one interpreter answers every Python source, as the embedded
+    interpreter does on iOS and tvOS (`handle`). Each stdin line is `{"id", "request"}` or a control command; the
+    answer is written to `responses/<id>.json`, which the app watches for instead of polling."""
+    from concurrent.futures import ThreadPoolExecutor
+    os.makedirs(root, exist_ok=True)
+    os.makedirs(os.path.join(root, 'responses'), exist_ok=True)
+    write_json(os.path.join(root, 'ready.json'), {'ready': True})
+    pool = ThreadPoolExecutor(max_workers=64, thread_name_prefix='python-request')
+
+    def answer(command):
+        identifier = str(command.get('id'))
+        path = os.path.join(root, 'responses', identifier + '.json')
+        try:
+            if 'request' in command:
+                text = handle(json.dumps(command['request'], ensure_ascii=False))
+            else:
+                control = command.get('control')
+                if control == 'restart':
+                    result = restart(str(command.get('profile') or ''))
+                elif control == 'restart_all':
+                    result = restart_all()
+                elif control == 'trim':
+                    result = trim()
+                elif control == 'cancel':
+                    cancellation.cancel(str(command.get('request') or ''))
+                    result = {}
+                else:
+                    result = {}
+                text = json.dumps({'result': result}, ensure_ascii=False)
+        except BaseException as error:
+            text = json.dumps(envelope(error), ensure_ascii=False)
+        try:
+            write_text(path, text)
+        except Exception as error:
+            log('PY_HOST_WRITE_FAILED', error)
+
+    try:
+        for line in sys.stdin:
+            if not line.strip():
+                continue
+            try:
+                command = json.loads(line)
+            except Exception:
+                continue
+            if not re.fullmatch(r'[A-Za-z0-9-]{1,80}', str(command.get('id'))):
+                continue
+            pool.submit(answer, command)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=False)
+    return 0
+
+
 def main(arguments):
+    if arguments[:1] == ['--host']:
+        return host_mode(arguments[1])
     serving = arguments[:1] == ['--serve']
     with open(arguments[1 if serving else 0], encoding='utf-8') as stream:
         request = json.load(stream)
@@ -1429,7 +1512,6 @@ def main(arguments):
         else:
             print(json.dumps(response, ensure_ascii=False), flush=True)
         return 1
-
 
 if __name__ == '__main__':
     sys.exit(main(sys.argv[1:]))

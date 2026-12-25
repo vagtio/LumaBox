@@ -458,7 +458,8 @@ import Observation
             // Already-running sources first, then `SourceStrategy` order (runtime, channel, subscription).
             var warm = Set<String>()
             #if os(macOS)
-            warm = await LocalJarHost.shared.reusableSourceKeys()
+            warm.formUnion(await LocalJarHost.shared.reusableSourceKeys())
+            warm.formUnion(await EmbeddedJarHost.shared.reusableSourceKeys())
             #endif
             let failing = self.failing(config)
             let arranged = self.arrange(sites, config: config, failing: failing)

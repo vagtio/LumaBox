@@ -45,7 +45,11 @@ LumaBox is a slimmed-down, rebranded macOS fork of Yingxia built for one job: wa
 ### Search
 
 - Separate lanes for Java, JavaScript, Python, CatPawOpen (Node) and native/CMS API sources
-- CMS/API search concurrency 12; Mac JAR plugin search width defaults to 50
+- Mac JavaScript sources run in-process on QuickJS (the engine iOS/tvOS use), with automatic Node fallback for scripts that need Node-only APIs: no interpreter process per source, low memory, instant source startup
+- Mac Python sources share one long-lived host process (multi-source sessions like the embedded iOS host) instead of a Python process per source; the old three-session cache no longer restarts them every search
+- Mac search widths tuned to each runtime's cost: Java 50, Python 20 (one shared host), JavaScript 15 (QuickJS), CatPawOpen bundles 8; CMS/API concurrency 12
+- JavaScript/Python/CatPawOpen/Java responses wake waiters on filesystem events or host signals instead of 20–50 ms polling
+- Warm JAR sources answer first in a new search; warm-up keys include already-open Java spiders
 - Search wall cap reduced from 35 s to 22 s; per-plugin search timeout 22 s
 - Search slots release after 12 s so a slow source never blocks the rest of the batch
 - Sources that time out at the wall cap are recorded and cooled down; repeated dead sources are skipped
@@ -69,7 +73,9 @@ LumaBox is a slimmed-down, rebranded macOS fork of Yingxia built for one job: wa
 
 ### Plugin loading
 
-- Spider initialization for one JAR archive runs concurrently (up to 6 sources instead of fully serial)
+- Spider initialization for one JAR archive runs concurrently (up to 12 sources on a multi-core Mac, 6 by default on embedded hosts)
+- The shared JVM keeps up to 64 opened spiders per archive instead of 24, so a large subscription does not re-init most sources on every search
+- The Mac JVM host reuses worker threads, signals READY/DONE on stdout (no 20 ms response-file polling), disables explicit GC pauses, and reuses the plugin archive's cached SHA-256/MD5 instead of re-hashing the JAR for every source request
 - Mac startup warms the JVM, shared plugin runtime, last-watched source and first 4 eligible JAR sources
 - Background ahead-of-time class conversion converts up to 300 likely classes per archive and persists them
 - JavaHost JRE and jar set are stripped/minimized; conversion cache lives under `~/Library/Application Support/com.lumabox.data/EmbeddedPlugins/Converted`
@@ -82,8 +88,9 @@ LumaBox is a slimmed-down, rebranded macOS fork of Yingxia built for one job: wa
 | Main executable | 73 MB | **60 MB** | `-Osize` + strip |
 | `Assets.car` | 17 MB | **2.6 MB** | `assetutil` thinning, SF Symbol fallback |
 | JavaHost | 73 MB | **56 MB** | Stripped JRE + removed BC/SMB/WebDAV/Kotlin serialization jars |
-| `RuntimePayloads.tar.xz` | 6.9 MB | **5.9 MB** | Pruned tests/headers/metadata, stripped Python `.so` |
-| Localization bundle | 3.3 MB | **2.4 MB** | Dropped unused locales and non-viewing script assets |
+| `RuntimePayloads.tar.xz` | 6.9 MB | **5.9 MB** | Pruned tests/type stubs/metadata, stripped Python `.so`, `xz -9e` |
+| Localization bundle | 3.3 MB | **2.4 MB** | Dropped unused locales and non-viewing script assets; binary `.strings` plists |
+| JavaHost JRE | — | **stripped** | Removed unused `keytool`/`jwebserver`/`jrt-fs.jar` tools |
 | App icon | — | **code-generated** | `Scripts/make-lite-icon.swift` |
 
 ## Build

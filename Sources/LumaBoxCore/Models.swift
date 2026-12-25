@@ -276,8 +276,11 @@ public struct Site: Identifiable, Codable, Hashable, Sendable {
         case .unsupported: return L10n.text("Unsupported API")
         case .javascript, .python:
             #if os(macOS)
-            if runtime == .javascript { return LocalJarHost.scriptAvailable ? L10n.text("Local JavaScript · Experimental") : L10n.text("Requires script engine") }
-            if LocalJarHost.pythonAvailable { return L10n.text("Local Python · Experimental") }
+            if runtime == .javascript {
+                let ready = isCatPawOpen ? LocalJarHost.scriptAvailable : (ScriptRuntime.available || LocalJarHost.scriptAvailable)
+                return ready ? L10n.text("Local JavaScript · Experimental") : L10n.text("Requires script engine")
+            }
+            if SharedPythonHost.available { return L10n.text("Local Python · Experimental") }
             #else
             if runtime == .javascript, ScriptRuntime.available { return L10n.text("Local JavaScript · Experimental") }
             #if os(iOS) || os(tvOS)

@@ -53,6 +53,7 @@ public enum PluginCache {
         ScriptModuleCache.clear()
         await PluginDownloads.shared.clearDisk()
         #if os(macOS)
+        await SharedPythonHost.shared.restartAll()
         JarHostSessions.removeLeftovers()
         #endif
         Diagnostics.shared.record(.info, "jar.cache", "plugin cache cleared")

@@ -24,11 +24,17 @@ actor PluginDownloads {
     @TaskLocal static var preview: (URL, Data)?
     static let shared = PluginDownloads(directory: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("com.lumabox.data/PluginDownloads", isDirectory: true))
     typealias Update = @Sendable (PluginPreparation.Stage, Int64, Int64?) -> Void
+    struct Package: Sendable {
+        let data: Data
+        let sha256: String
+        let md5: String
+    }
     private struct Cached {
         let data: Data
         let expires: Date
         var used: Date
         let md5: String
+        let sha256: String
     }
     private struct Metadata: Codable {
         let sha256: String
@@ -37,9 +43,11 @@ actor PluginDownloads {
         var expires: Date
         /// The declared MD5 this copy came down under without matching (#3455): it isn't downloaded again for it.
         var mismatch: String? = nil
+        /// Cached alongside the SHA-256 so a stored copy is not hashed twice on every launch.
+        var md5: String? = nil
     }
     private struct Flight {
-        let task: Task<Data, Error>
+        let task: Task<Package, Error>
         var observers: [UUID: Update]
         var latest: (PluginPreparation.Stage, Int64, Int64?) = (.checking, 0, nil)
     }
@@ -68,8 +76,18 @@ actor PluginDownloads {
     }
 
     func data(at url: URL, http: HTTPClient, progress: Update? = nil) async throws -> Data {
-        if let (address, data) = Self.preview, address == url { return data }
-        if let data = try ImportedFiles.data(at: url) { return data }
+        try await package(at: url, http: http, progress: progress).data
+    }
+
+    /// The plugin's bytes with their content digests. Callers that address a plugin by its SHA-256 (the JVM hosts,
+    /// session caches) reuse these instead of hashing a multi-megabyte archive again for every source in a search.
+    func package(at url: URL, http: HTTPClient, progress: Update? = nil) async throws -> Package {
+        if let (address, data) = Self.preview, address == url {
+            return Package(data: data, sha256: PluginChecksum.sha256(data), md5: PluginChecksum.md5(data))
+        }
+        if let data = try ImportedFiles.data(at: url) {
+            return Package(data: data, sha256: PluginChecksum.sha256(data), md5: PluginChecksum.md5(data))
+        }
         // `lumabox serve` (DeveloperServer): the developer's files change at any moment, so they are never reused.
         if DeveloperServer.shared.reports(url) { return try await download(url, http: http, key: nil, stored: nil, declared: nil) }
         progress?(.checking, 0, nil)
@@ -77,7 +95,7 @@ actor PluginDownloads {
         if var hit = cached[url], hit.expires > Date(), current(hit.md5, of: url, declared: declared) {
             hit.used = Date(); cached[url] = hit
             progress?(.reusing, 0, nil)
-            return hit.data
+            return Package(data: hit.data, sha256: hit.sha256, md5: hit.md5)
         }
         let key = url.absoluteString
         let observer = UUID()
@@ -92,16 +110,16 @@ actor PluginDownloads {
         let download = Task { try await self.fetch(url, http: http, key: key, declared: declared) }
         pending[key] = Flight(task: download, observers: progress.map { [observer: $0] } ?? [:])
         do {
-            let data = try await download.value
+            let package = try await download.value
             pending[key] = nil
-            cached[url] = Cached(data: data, expires: Date().addingTimeInterval(lifetime), used: Date(), md5: PluginChecksum.md5(data))
+            cached[url] = Cached(data: package.data, expires: Date().addingTimeInterval(lifetime), used: Date(), md5: package.md5, sha256: package.sha256)
             // The plugin just fetched always stays, even alone over the budget: one up to `pluginSizeLimit` would
             // otherwise be read from disk and hashed again on every request it serves.
             while cached.count > 8 || (cached.count > 1 && cached.values.reduce(0, { $0 + $1.data.count }) > 40_000_000) {
                 guard let oldest = cached.filter({ $0.key != url }).min(by: { $0.value.used < $1.value.used })?.key else { break }
                 cached[oldest] = nil
             }
-            return data
+            return package
         } catch { pending[key] = nil; throw error }
     }
     /// The settings beside a CatPawOpen bundle (index.js -> index.config.js), which name the sites its sources read.
@@ -138,9 +156,10 @@ actor PluginDownloads {
     /// Without this, the next request ran the older stored copy first and only refreshed it for the time after (#1431).
     func store(_ data: Data, for url: URL) {
         guard !Task.isCancelled, ImportedFiles.file(for: url) == nil else { return }
-        let meta = Metadata(sha256: PluginChecksum.sha256(data), etag: nil, modified: nil, expires: Date().addingTimeInterval(lifetime))
+        let sha256 = PluginChecksum.sha256(data), md5 = PluginChecksum.md5(data)
+        let meta = Metadata(sha256: sha256, etag: nil, modified: nil, expires: Date().addingTimeInterval(lifetime), md5: md5)
         save(data, metadata: meta, url: url)
-        cached[url] = Cached(data: data, expires: meta.expires, used: Date(), md5: PluginChecksum.md5(data))
+        cached[url] = Cached(data: data, expires: meta.expires, used: Date(), md5: md5, sha256: sha256)
     }
     private func report(_ key: String, _ stage: PluginPreparation.Stage, _ received: Int64 = 0, _ expected: Int64? = nil) {
         guard var flight = pending[key] else { return }
@@ -210,19 +229,20 @@ actor PluginDownloads {
         guard let declared else { return true }
         return md5 == declared || mismatches[url] == declared || mismatch == declared
     }
-    private func fetch(_ url: URL, http: HTTPClient, key: String, declared: String?) async throws -> Data {
+    private func fetch(_ url: URL, http: HTTPClient, key: String, declared: String?) async throws -> Package {
         let stored = read(url)
-        if let (meta, data) = stored, !current(PluginChecksum.md5(data), of: url, declared: declared, mismatch: meta.mismatch) {
-            // The subscription names another version than the stored copy (#3455): download it before running one.
-            Diagnostics.shared.record(.info, "jar.cache", "stored plugin from \(url.host ?? "local") doesn't match its declared MD5; downloading it again")
-            do { return try await download(url, http: http, key: key, stored: nil, declared: declared) }
-            catch {
-                if error is CancellationError || Task.isCancelled { throw error }
-                Diagnostics.shared.record(.warning, "jar.cache", "declared plugin download failed (\(error.localizedDescription)); using the stored copy")
-                report(key, .reusing); return data
-            }
-        }
         if let (meta, data) = stored {
+            let md5 = meta.md5 ?? PluginChecksum.md5(data)
+            if !current(md5, of: url, declared: declared, mismatch: meta.mismatch) {
+                // The subscription names another version than the stored copy (#3455): download it before running one.
+                Diagnostics.shared.record(.info, "jar.cache", "stored plugin from \(url.host ?? "local") doesn't match its declared MD5; downloading it again")
+                do { return try await download(url, http: http, key: key, stored: nil, declared: declared) }
+                catch {
+                    if error is CancellationError || Task.isCancelled { throw error }
+                    Diagnostics.shared.record(.warning, "jar.cache", "declared plugin download failed (\(error.localizedDescription)); using the stored copy")
+                    report(key, .reusing); return Package(data: data, sha256: meta.sha256, md5: md5)
+                }
+            }
             // A verified copy is on disk. Revalidating first made every source wait on the plugin
             // server after five minutes, and a slow host (e.g. raw.githubusercontent.com on some
             // networks) left it on "Downloading plugin…". Use the copy; refresh it for next time.
@@ -233,7 +253,7 @@ actor PluginDownloads {
                     await self.revalidated(url, fresh: fresh)
                 }
             }
-            report(key, .reusing); return data
+            report(key, .reusing); return Package(data: data, sha256: meta.sha256, md5: md5)
         }
         return try await download(url, http: http, key: key, stored: nil, declared: declared)
     }
@@ -241,12 +261,12 @@ actor PluginDownloads {
     /// a plugin that changed replaces it now, or the refreshed copy stayed hidden for minutes after a subscription
     /// refresh (#5072). An unchanged or failed refresh keeps it, so a host that can't be reached is still asked only
     /// once a lifetime, not on every request.
-    private func revalidated(_ url: URL, fresh: Data?) {
+    private func revalidated(_ url: URL, fresh: Package?) {
         revalidating.remove(url)
-        if let fresh, let hit = cached[url], hit.data != fresh { cached[url] = nil }
+        if let fresh, let hit = cached[url], hit.data != fresh.data { cached[url] = nil }
     }
     /// Fetches the plugin, or confirms the stored copy with a conditional request. A nil key reports no progress.
-    private func download(_ url: URL, http: HTTPClient, key: String?, stored: (Metadata, Data)?, declared: String?) async throws -> Data {
+    private func download(_ url: URL, http: HTTPClient, key: String?, stored: (Metadata, Data)?, declared: String?) async throws -> Package {
         func report(_ key: String?, _ stage: PluginPreparation.Stage, _ received: Int64 = 0, _ expected: Int64? = nil) {
             if let key { self.report(key, stage, received, expected) }
         }
@@ -267,19 +287,21 @@ actor PluginDownloads {
         }
         if response.statusCode == 304, let (old, data) = stored {
             var meta = old; meta.expires = Date().addingTimeInterval(lifetime)
-            save(data, metadata: meta, url: url); report(key, .reusing); return data
+            save(data, metadata: meta, url: url); report(key, .reusing)
+            return Package(data: data, sha256: old.sha256, md5: old.md5 ?? PluginChecksum.md5(data))
         }
         guard (200..<300).contains(response.statusCode) else { throw TVError.http(response.statusCode) }
         report(key, .downloading, Int64(data.count), response.expectedContentLength > 0 ? response.expectedContentLength : nil)
         report(key, .verifying)
-        var meta = Metadata(sha256: PluginChecksum.sha256(data), etag: response.value(forHTTPHeaderField: "ETag"), modified: response.value(forHTTPHeaderField: "Last-Modified"), expires: Date().addingTimeInterval(lifetime))
-        if let declared, case let actual = PluginChecksum.md5(data), actual != declared {
+        let sha256 = PluginChecksum.sha256(data), md5 = PluginChecksum.md5(data)
+        var meta = Metadata(sha256: sha256, etag: response.value(forHTTPHeaderField: "ETag"), modified: response.value(forHTTPHeaderField: "Last-Modified"), expires: Date().addingTimeInterval(lifetime), md5: md5)
+        if let declared, md5 != declared {
             // Run it as LumaBox does: subscriptions often update a plugin but not the MD5 they declare for it.
-            Diagnostics.shared.record(.warning, "jar.cache", "plugin from \(url.host ?? "local") doesn't match the MD5 its subscription declares (declared \(declared), got \(actual)); running it")
+            Diagnostics.shared.record(.warning, "jar.cache", "plugin from \(url.host ?? "local") doesn't match the MD5 its subscription declares (declared \(declared), got \(md5)); running it")
             mismatches[url] = declared; meta.mismatch = declared
         }
         save(data, metadata: meta, url: url)
-        return data
+        return Package(data: data, sha256: sha256, md5: md5)
     }
 }
 

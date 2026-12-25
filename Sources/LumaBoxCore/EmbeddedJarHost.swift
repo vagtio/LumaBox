@@ -16,6 +16,8 @@ private func nativePluginTrimIfStarted(_ resources: UnsafePointer<CChar>)
 /// long-lived desktop JVM (`PluginProcess`), which has a JIT and needs no embedding.
 public actor EmbeddedJarHost {
     public static let shared = EmbeddedJarHost()
+    /// Sources whose JAR spider answered in the last five minutes, by site key: a new search asks them first.
+    private var recentlyUsed: [String: ContinuousClock.Instant] = [:]
     /// Plugin searches at once: the Java lane of `SearchWidths`, 5 unless the viewer changed it.
     public static var searchWidth: Int { SearchWidths.width(.java) }
     static var searchTimeout: TimeInterval {
@@ -168,13 +170,13 @@ public actor EmbeddedJarHost {
         let root = Self.storageRoot
         // Revalidate even when a session exists: a changed JAR at the same URL
         // gets a new session, while unchanged bytes retain their conversion cache.
-        let data = try await PluginDownloads.shared.data(at: jarURL, http: http) { stage, received, expected in
+        let package = try await PluginDownloads.shared.package(at: jarURL, http: http) { stage, received, expected in
             progress?.report(stage, received: received, expected: expected)
         }
         try Task.checkCancellation()
-        try Self.refuseWebPage(data)
+        try Self.refuseWebPage(package.data)
         progress?.report(.verifying)
-        let (digest, jar) = try Self.store(data)
+        let (digest, jar) = try Self.store(package.data, digest: package.sha256)
         let key = profileKey + "-" + digest
         let job = root.appendingPathComponent(key, isDirectory: true)
         try FileManager.default.createDirectory(at: job, withIntermediateDirectories: true)
@@ -252,7 +254,20 @@ public actor EmbeddedJarHost {
         if let age = PluginAnswers.shared.record(source: SourceHealth.key(site, origin: configurationOrigin), params: params, answer: answer) {
             Diagnostics.shared.record(.error, "jar.empty", "source=\(site.key) \(kind) answered empty after answering with content\nlastContent=\(Int(age / 3600))h ago archive=\(digest.prefix(12))")
         }
+        noteUsed(site.key)
         return answer
+    }
+
+    /// Source keys whose JAR spider answered recently, so a search asks them first (`SearchModel`'s asking order).
+    public func reusableSourceKeys() -> Set<String> {
+        let now = ContinuousClock.now
+        recentlyUsed = recentlyUsed.filter { now - $0.value < .seconds(300) }
+        return Set(recentlyUsed.keys)
+    }
+    private func noteUsed(_ key: String) {
+        let now = ContinuousClock.now
+        if recentlyUsed.count > 128 { recentlyUsed = recentlyUsed.filter { now - $0.value < .seconds(300) } }
+        recentlyUsed[key] = now
     }
 
     /// Dead or blocked plugin hosts answer with a web page; the archive reader would only say "zip END header not found".
@@ -287,8 +302,8 @@ public actor EmbeddedJarHost {
     private static let verifiedArchives = VerifiedArchives()
 
     /// Keeps a downloaded archive as Jars/<SHA-256>.jar, where the host reads it.
-    static func store(_ data: Data, in root: URL = storageRoot) throws -> (digest: String, file: URL) {
-        let digest = PluginChecksum.sha256(data)
+    static func store(_ data: Data, digest supplied: String? = nil, in root: URL = storageRoot) throws -> (digest: String, file: URL) {
+        let digest = supplied ?? PluginChecksum.sha256(data)
         let archives = root.appendingPathComponent("Jars", isDirectory: true)
         try FileManager.default.createDirectory(at: archives, withIntermediateDirectories: true)
         let jar = archives.appendingPathComponent(digest + ".jar")
@@ -317,9 +332,9 @@ public actor EmbeddedJarHost {
     func convertAhead(jarURL: URL, spiders: [String], from: Int, limit: Int, batch: Int, http: HTTPClient,
                       isDone: @Sendable (String) -> Bool) async throws -> ConversionBatch {
         guard Self.available, let resources = Bundle.main.resourcePath else { throw TVError.unsupported("The on-device plugin runtime is missing from this build.") }
-        let data = try await PluginDownloads.shared.data(at: jarURL, http: http)
-        try Self.refuseWebPage(data)
-        let (digest, jar) = try Self.store(data)
+        let package = try await PluginDownloads.shared.package(at: jarURL, http: http)
+        try Self.refuseWebPage(package.data)
+        let (digest, jar) = try Self.store(package.data, digest: package.sha256)
         if isDone(digest) { return ConversionBatch(digest: digest, skipped: true) }
         let input: [String: JSONValue] = [
             "command": .string("convertAhead"), "jar": .string(jar.path),

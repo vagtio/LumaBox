@@ -9,7 +9,7 @@ public struct HTTPClient: Sendable {
     let mirrors: GitHubMirrors
     public static let sharedSession: URLSession = {
         let configuration = URLSessionConfiguration.default
-        configuration.httpMaximumConnectionsPerHost = 20
+        configuration.httpMaximumConnectionsPerHost = 32
         let cacheDirectory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("com.lumabox.macos/URLCache", isDirectory: true)
         configuration.urlCache = URLCache(memoryCapacity: 32 * 1024 * 1024, diskCapacity: 256 * 1024 * 1024, directory: cacheDirectory)

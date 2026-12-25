@@ -57,10 +57,10 @@ public actor LocalJarHost {
             }
             throw TVError.unsupported(L10n.text("The local JAR runtime is not installed."))
         }
-        let pluginData: Data?
-        if script { pluginData = nil }
+        let pluginPackage: PluginDownloads.Package?
+        if script { pluginPackage = nil }
         else {
-            pluginData = try await PluginDownloads.shared.data(at: jarURL, http: http) { stage, received, expected in
+            pluginPackage = try await PluginDownloads.shared.package(at: jarURL, http: http) { stage, received, expected in
                 progress?.report(stage, received: received, expected: expected)
             }
             try Task.checkCancellation()
@@ -75,7 +75,7 @@ public actor LocalJarHost {
         let identity = catPawOpen != nil ? Data((jarURL.absoluteString + "\n" + (scriptOrigin?.absoluteString ?? "")).utf8)
             : Data((jarURL.absoluteString + "\n" + site.key + "\n" + site.api + "\n" + ((scriptOrigin ?? configurationOrigin)?.absoluteString ?? "")).utf8) + configuration
         let profileKey = PluginChecksum.sha256(identity)
-        let key = profileKey + (pluginData.map { "-" + PluginChecksum.sha256($0) } ?? "")
+        let key = profileKey + (pluginPackage.map { "-" + $0.sha256 } ?? "")
         // Evict only idle sources. An in-flight request must not be killed by navigation elsewhere.
         for (other, entry) in sessions.sorted(by: { $0.value.lastUse < $1.value.lastUse }) where other != key && entry.active == 0 {
             if let process = try? await entry.task.value, process.hasRecentMediaActivity { continue }
@@ -104,7 +104,7 @@ public actor LocalJarHost {
                 do {
                     Diagnostics.shared.record(.info, "jar.download", "\(context) downloading host=\(jarURL.host ?? "local")")
                     let data: Data
-                    if let pluginData { data = pluginData }
+                    if let pluginPackage { data = pluginPackage.data }
                     else { data = try await PluginDownloads.shared.data(at: jarURL, http: http) }
                     if runtime == .python { try PluginDownloads.refuseWebPageScript(data) }
                     // A private script runs from a session file that its host deletes as it reads it (PrivateScript).
@@ -212,6 +212,7 @@ public actor LocalJarHost {
     }
 
     public func reloadCloudAccounts() async {
+        await SharedPythonHost.shared.restartAll()
         let old = sessions.values.map(\.task)
         sessions.removeAll()
         for task in old { if let process = try? await task.value { process.stop() } }
@@ -231,6 +232,7 @@ final class LocalJarProcess: @unchecked Sendable {
     private let output = Pipe()
     private let context: String
     private let capturedOutput: DiagnosticOutput
+    private let watcher: JobWatcher
     private var timer: DispatchSourceTimer?
     private var lastUse = Date()
     /// When the host last answered a call: a timed-out call stops a host only if nothing else came back meanwhile.
@@ -258,6 +260,9 @@ final class LocalJarProcess: @unchecked Sendable {
         self.startupTimeout = runtime == .jar ? max(timeout, 180) : timeout
         let capturedOutput = DiagnosticOutput(context: context)
         self.capturedOutput = capturedOutput
+        // Watch the response directories so a finished answer wakes its waiter instead of being polled for.
+        try? FileManager.default.createDirectory(at: job.appendingPathComponent("responses"), withIntermediateDirectories: true)
+        self.watcher = JobWatcher(directories: [job, job.appendingPathComponent("responses")])
         process.executableURL = host.appendingPathComponent("jre/bin/java")
         process.arguments = ["--add-opens", "java.base/java.lang=ALL-UNNAMED", "--add-opens", "java.base/sun.net.www.protocol.jar=ALL-UNNAMED", "-Dorg.slf4j.simpleLogger.defaultLogLevel=error", "-cp", host.appendingPathComponent("host.jar").path + ":" + host.appendingPathComponent("lib/*").path, "tvbox.runtime.NativeProbe", "--serve", request.path]
         if runtime == .javascript {
@@ -377,16 +382,20 @@ final class LocalJarProcess: @unchecked Sendable {
     private func waitFor(_ url: URL, deadline: Date, cancelled: (@Sendable () -> Bool)?) throws -> [String: JSONValue] {
         while Date() < deadline {
             if cancelled?() == true { throw CancellationError() }
+            let seen = watcher.currentGeneration
             if let value = try arrived(url) { return value }
-            usleep(50_000)
+            _ = watcher.wait(forGeneration: seen, until: deadline)
         }
         throw timedOut(url)
     }
 
     private func answer(at url: URL, deadline: Date) async throws -> [String: JSONValue] {
         while Date() < deadline {
+            try Task.checkCancellation()
+            let seen = watcher.currentGeneration
             if let value = try arrived(url) { return value }
-            try await Task.sleep(for: .milliseconds(50))
+            let slice = min(deadline, Date().addingTimeInterval(0.25))
+            _ = await watcher.waitAsync(forGeneration: seen, until: slice)
         }
         throw timedOut(url)
     }
@@ -405,6 +414,7 @@ final class LocalJarProcess: @unchecked Sendable {
     }
     func stop() { queue.async { self.shutdown() } }
     private func shutdown() {
+        watcher.cancel()
         timer?.cancel(); timer = nil
         try? input.fileHandleForWriting.close()
         if process.isRunning {
@@ -421,6 +431,7 @@ final class LocalJarProcess: @unchecked Sendable {
         JarHostSessions.ended(job)
     }
     deinit {
+        watcher.cancel()
         timer?.cancel()
         try? input.fileHandleForWriting.close()
         if process.isRunning { process.terminate() }

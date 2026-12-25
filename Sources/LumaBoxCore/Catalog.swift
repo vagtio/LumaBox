@@ -511,7 +511,9 @@ public struct CatalogClient: Sendable {
         guard site.raw["catPawOpen"] == nil, let script = try? site.scriptURL(origin: origin) else { return }
         if site.runsInProcess { await ScriptRuntime.shared.forget(scriptURL: script); return }
         #if os(macOS)
-        await LocalJarHost.shared.close(sourceKey: site.key)
+        if site.runtime == .javascript { await ScriptRuntime.shared.forget(scriptURL: script) }
+        if site.runtime == .python { await SharedPythonHost.shared.close(sourceKey: site.key) }
+        else { await LocalJarHost.shared.close(sourceKey: site.key) }
         #else
         if site.runtime == .javascript { await ScriptRuntime.shared.forget(scriptURL: script) }
         #if os(iOS) || os(tvOS)
@@ -549,7 +551,25 @@ public struct CatalogClient: Sendable {
         }
         #if os(macOS)
         if site.runtime == .javascript || site.runtime == .python {
-            return try await LocalJarHost.shared.request(site: site, jarURL: site.scriptURL(origin: origin), params: params, http: http, scriptOrigin: origin)
+            let script = try site.scriptURL(origin: origin)
+            if site.runtime == .python {
+                return try await SharedPythonHost.shared.request(site: site, jarURL: script, params: params, http: http, origin: origin)
+            }
+            // Normal JavaScript sources run in-process on QuickJS, the same engine iOS/tvOS use: no interpreter
+            // process per source, very little memory, and a new source is ready in milliseconds. A script that needs
+            // Node's larger environment (or hits a QuickJS limitation) is remembered and falls back to the Node host.
+            if site.raw["catPawOpen"] == nil, ScriptRuntime.available,
+               await ScriptEngineChoice.shared.prefersQuickJS(siteKey: site.key, scriptURL: script) {
+                do {
+                    return try await ScriptRuntime.shared.requestChecked(site: site, scriptURL: script, params: params, http: http, origin: origin)
+                } catch {
+                    if error is CancellationError || Task.isCancelled { throw error }
+                    guard let failure = error as? ScriptRuntimeFailure, ScriptEngineChoice.shouldFallBack(failure.code) else { throw error }
+                    await ScriptEngineChoice.shared.fallBack(siteKey: site.key, scriptURL: script)
+                    Diagnostics.shared.record(.info, "script.fallback", "source=\(site.key) quickjs code=\(failure.code); using Node")
+                }
+            }
+            return try await LocalJarHost.shared.request(site: site, jarURL: script, params: params, http: http, scriptOrigin: origin)
         }
         #else
         #if os(iOS) || os(tvOS)
