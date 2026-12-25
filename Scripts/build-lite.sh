@@ -6,8 +6,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 SDK="${SDK:-/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk}"
 SOURCE_APP="${SOURCE_APP:-/Applications/LumaBox.app}"
-APP="${APP:-$HOME/Downloads/LumaBox/LumaBox.app}"
-JDK_HOME="${JDK_HOME:-/tmp/moyu-update/jdk-21.0.13.1+2/Contents/Home}"
+APP="${APP:-$PWD/build/LumaBox.app}"
+JDK_HOME="${JDK_HOME:-$(/usr/libexec/java_home -v 21 2>/dev/null || true)}"
 
 swift build -c release --product LumaBox --sdk "$SDK" -Xswiftc -Osize
 # The CLT build stamps SDK 15.0 in LC_BUILD_VERSION; macOS 27 then runs AppKit/SwiftUI in an old

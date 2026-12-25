@@ -111,7 +111,7 @@ Outputs are cached under `~/Library/Caches/tvbox-*` and symlinked into `build/*/
 ```bash
 SDK=/path/to/MacOSX.sdk \
 JDK_HOME=/path/to/jdk-21/Contents/Home \
-APP="$HOME/Downloads/LumaBox/LumaBox.app" \
+APP=/path/to/LumaBox.app \
 bash Scripts/build-lite.sh
 ```
 
@@ -123,13 +123,13 @@ The script builds the `LumaBox` product with `-Osize`, fixes the Command Line To
 ### 3. Run
 
 ```bash
-open "$HOME/Downloads/LumaBox/LumaBox.app"
+open "/Applications/LumaBox.app"
 ```
 
 If Gatekeeper blocks the ad-hoc signed app:
 
 ```bash
-xattr -dr com.apple.quarantine "$HOME/Downloads/LumaBox/LumaBox.app"
+xattr -dr com.apple.quarantine "/Applications/LumaBox.app"
 ```
 
 ## Usage
