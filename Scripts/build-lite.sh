@@ -38,8 +38,8 @@ info['CFBundleDisplayName'] = 'LumaBox'
 info['CFBundleName'] = 'LumaBox'
 info['CFBundleExecutable'] = 'LumaBox'
 info['CFBundleIconFile'] = 'AppIcon'
-info['CFBundleShortVersionString'] = '1.0'
-info['CFBundleVersion'] = '1'
+info['CFBundleShortVersionString'] = '1.1'
+info['CFBundleVersion'] = '2'
 info['NSLocalNetworkUsageDescription'] = 'Connect to local media servers and subscriptions you configure.'
 with open(path, 'wb') as f:
     plistlib.dump(info, f)
