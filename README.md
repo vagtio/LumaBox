@@ -9,7 +9,7 @@
 <p align="center">
   <img alt="Platform" src="https://img.shields.io/badge/platform-macOS%2015%2B%20arm64-1c1c1e">
   <img alt="Swift" src="https://img.shields.io/badge/SwiftUI%20·%20AVKit%20·%20libmpv-native-0A84FF">
-  <img alt="Package size" src="https://img.shields.io/badge/package-~130%20MB-2dd4bf">
+  <img alt="Package size" src="https://img.shields.io/badge/package-~70%20MB-2dd4bf">
   <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0-8e8e93">
 </p>
 
@@ -27,7 +27,7 @@ LumaBox plays video from TVBox subscriptions: Discover, multi-source search, cat
 
 ## Download and use
 
-1. Download `LumaBox-1.0-macOS-arm64.dmg` (or `.zip`) from [Releases](https://github.com/vagtio/LumaBox/releases).
+1. Download `LumaBox-1.1-macOS-arm64.dmg` (or `.zip`) from [Releases](https://github.com/vagtio/LumaBox/releases).
 2. Drag `LumaBox.app` to **Applications**.
 3. First launch: right-click `LumaBox.app` → **Open**. If macOS blocks it, run:
    ```bash
