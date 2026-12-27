@@ -588,7 +588,7 @@ struct TMDBPeopleRow: View {
                 LazyHStack(alignment: .top, spacing: TMDBMetrics.spacing) {
                     ForEach(Array(people.enumerated()), id: \.offset) { _, person in
                         if let id = person.id {
-                            RouteLink { DiscoverPersonView(id: id, name: person.name, profile: person.profile) } label: { card(person) }
+                            card(person)
                                 .castButton()
                                 .accessibilityIdentifier("tmdb.person.\(id)")
                         } else {
@@ -648,7 +648,7 @@ struct TMDBGenreRow: View {
                 LazyHStack(spacing: TMDBMetrics.chipSpacing) {
                     if let genres = details.genreItems, !genres.isEmpty {
                         ForEach(genres) { genre in
-                            RouteLink { DiscoverBrowseView(title: genre.name, filter: .genre(genre.id, type: details.mediaType)) } label: { chip(genre.name) }
+                            chip(genre.name)
                                 #if os(tvOS)
                                 .buttonStyle(DiscoverTVChipStyle(active: false))
                                 #else
@@ -696,9 +696,7 @@ struct TMDBStudioRow: View {
                 LazyHStack(alignment: .top, spacing: TMDBMetrics.spacing) {
                     ForEach(Array(studios.enumerated()), id: \.offset) { _, studio in
                         if let id = studio.id {
-                            RouteLink {
-                                DiscoverBrowseView(title: studio.name, filter: .studio(id, type: studio.kind == "network" ? .tv : .movie), logo: studio.logo)
-                            } label: { card(studio) }
+                            card(studio)
                                 .buttonStyle(.plain)
                                 .accessibilityIdentifier("tmdb.studio.\(id)")
                         } else {
@@ -736,7 +734,7 @@ struct TMDBRelatedRow: View {
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: TMDBMetrics.spacing) {
                     ForEach(titles, id: \.key) { title in
-                        RouteLink { DiscoverDetailView(item: title.catalogItem) } label: { TMDBCandidateTile(candidate: title) }
+                        TMDBCandidateTile(candidate: title)
                             .tmdbCardButton()
                             .accessibilityIdentifier("tmdb.related.\(title.key)")
                     }

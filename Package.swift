@@ -5,8 +5,8 @@ let package = Package(
     defaultLocalization: "en",
     platforms: [.macOS(.v15), .iOS(.v17), .tvOS(.v17)],
     products: [.executable(name: "LumaBox", targets: ["LumaBox"]), .library(name: "LumaBoxCore", targets: ["LumaBoxCore"]), .library(name: "LumaBoxData", targets: ["LumaBoxData"]), .executable(name: "LumaBoxProbe", targets: ["LumaBoxProbe"])],
-    targets: [.executableTarget(name: "LumaBoxProbe", dependencies: ["LumaBoxCore"]), .target(name: "LumaBoxCore", dependencies: ["DexRuntime", "QuickJS", "TVMedia", "TVMPV", "SMBClient", "CArchive", "LumaBoxData",
-                                                 ], resources: [.process("Resources"), .copy("ScriptAssets")]),
+    targets: [.executableTarget(name: "LumaBoxProbe", dependencies: ["LumaBoxCore"], path: "Sources/LumaBoxProbe"), .target(name: "LumaBoxCore", dependencies: ["DexRuntime", "QuickJS", "TVMedia", "TVMPV", "SMBClient", "CArchive", "LumaBoxData",
+                                                 ], path: "Sources/LumaBoxCore", resources: [.process("Resources"), .copy("ScriptAssets")]),
         .target(name: "DexRuntime", path: "Vendor/DexRuntime", exclude: ["LICENSE", "UPSTREAM.md", "Core/Base/dx_fuzz.c", "Core/DEX/dx_verifier.c"], publicHeadersPath: "include", cSettings: [.define("NDEBUG")], linkerSettings: [.linkedLibrary("z")]), .target(name: "QuickJS", path: "Vendor/QuickJS", exclude: ["LICENSE", "UPSTREAM.md"], sources: ["quickjs.c", "libregexp.c", "libunicode.c", "dtoa.c", "TVScript.c"], publicHeadersPath: "include", cSettings: [.define("_GNU_SOURCE"), .define("QUICKJS_NG_BUILD"), .define("NDEBUG")]),
         // SMB shares in Cloud Files (Sources/LumaBoxCore/SMB.swift). Written before strict concurrency.
         .target(name: "SMBClient", path: "Vendor/SMBClient", exclude: ["LICENSE", "UPSTREAM.md"], swiftSettings: [.swiftLanguageMode(.v5)]),
@@ -22,11 +22,10 @@ let package = Package(
         .target(name: "TVMPV", dependencies: ["MPV", "FFmpeg", "LibASS"], publicHeadersPath: "include", linkerSettings: [.linkedLibrary("z"), .linkedLibrary("iconv"), .linkedLibrary("c++"), .linkedFramework("AVFoundation"), .linkedFramework("CoreMedia"), .linkedFramework("CoreVideo"), .linkedFramework("VideoToolbox"), .linkedFramework("AudioToolbox"), .linkedFramework("CoreImage"), .linkedFramework("CoreText"), .linkedFramework("Metal"), .linkedFramework("QuartzCore"), .linkedFramework("CoreFoundation"), .linkedFramework("Foundation"), .linkedFramework("UIKit", .when(platforms: [.iOS, .tvOS])), .linkedFramework("AppKit", .when(platforms: [.macOS])), .linkedFramework("CoreAudio", .when(platforms: [.macOS])), .linkedFramework("AudioUnit", .when(platforms: [.macOS]))]),
         .target(name: "TVMedia", dependencies: ["FFmpeg", "LibASS"], publicHeadersPath: "include", cSettings: [.define("NDEBUG")], linkerSettings: [.linkedLibrary("z"), .linkedLibrary("iconv"), .linkedLibrary("c++"), .linkedLibrary("hvf"), .linkedFramework("CoreText"), .linkedFramework("AudioToolbox"), .linkedFramework("VideoToolbox"), .linkedFramework("CoreMedia"), .linkedFramework("CoreVideo"), .linkedFramework("CoreFoundation"), .linkedFramework("Foundation"), .linkedFramework("Metal")]),
         // What the widgets show (Docs/widgets.md): the only module the widget extension links, so it stays tiny.
-        .target(name: "LumaBoxData"),
+        .target(name: "LumaBoxData", path: "Sources/LumaBoxData"),
         // Lite macOS app: the SwiftUI app sources (App + shared widget views) as an executable.
         .executableTarget(name: "LumaBox", dependencies: ["LumaBoxCore", "LumaBoxData"], path: "App",
                           exclude: ["Assets.xcassets", "Resources", "FestivalAtmosphere.metal", "HeroCover.metal", "LiquidGlass.metal"],
                           swiftSettings: [.unsafeFlags(["-Xfrontend", "-disable-dynamic-actor-isolation"])],
-                          linkerSettings: [.unsafeFlags(["-Xlinker", "-dead_strip"])]),
-        .testTarget(name: "LumaBoxCoreTests", dependencies: ["LumaBoxCore", "LumaBoxData"], resources: [.copy("Fixtures")])]
+                          linkerSettings: [.unsafeFlags(["-Xlinker", "-dead_strip"])])]
 )

@@ -198,18 +198,6 @@ struct WatchNowPhonePage: View {
                 }
                 .contextMenu { jumpMenu(in: section, jump: jump) }
             }
-        case .liveTV:
-            if !store.liveSources.isEmpty {
-                VStack(alignment: .leading, spacing: 0) {
-                    WatchNowPhoneHeading(title: L10n.text("Live TV"), action: { openSection(.live) })
-                    // Every platform, then one row of playlists. Grouped (#3089): a playlist-only subscription's card
-                    // shows the subscription's own name, as the Live tab does, instead of the playlist's generic one.
-                    LiveSourceGrid(sources: store.liveSources.filter(\.isBuiltIn) + store.liveSources.filter { !$0.isBuiltIn }.prefix(3), titled: false, grouped: true)
-                        .padding(.horizontal, DiscoverLayout.gutter)
-                }
-                .id("live")
-                .contextMenu { jumpMenu(in: section, jump: jump) }
-            }
         }
     }
 }
@@ -252,17 +240,17 @@ private struct WatchNowPhoneBackdrop: View {
                 let mix = position - CGFloat(first)
                 ZStack(alignment: .top) {
                     DiscoverBackdrop(paint: state.paints[entries[first].id] ?? state.paint, width: width, heroHeight: height,
-                                     scrollY: state.scrollY, trailer: nil, playsTrailer: false, fitsWidth: height > width)
+                                     scrollY: state.scrollY, fitsWidth: height > width)
                     // Faded as one picture, as on Discover: layer-by-layer opacity let the next colour through
                     // the cover's foot and the page under it, a seam while swiping.
                     DiscoverBackdrop(paint: state.paints[entries[next].id] ?? state.paint, width: width, heroHeight: height,
-                                     scrollY: state.scrollY, trailer: nil, playsTrailer: false, fitsWidth: height > width)
+                                     scrollY: state.scrollY, fitsWidth: height > width)
                         .compositingGroup().opacity(mix)
                 }
             } else {
                 // Extends under the bars itself (`discoverFullBleed`), as on Discover.
                 DiscoverBackdrop(paint: state.paint, width: width, heroHeight: height, scrollY: state.scrollY,
-                                 trailer: nil, playsTrailer: false, heroCover: true, coverFailed: state.coverFailed,
+                                 heroCover: true, coverFailed: state.coverFailed,
                                  // The portrait hero (a phone held upright) shows the whole cover; the wide one (sideways, the Mac) as before.
                                  fitsWidth: height > width)
                     .id(state.selected).transition(.opacity)
@@ -592,10 +580,6 @@ private struct WatchNowPhoneFavorite: View {
                 WatchNowPhoneCover(title: episode.video.videoName, detail: episode.episodeName, poster: episode.video.poster, headers: episode.video.posterHeaders)
             }
             .tmdbCardButton().contextMenu { FavoriteMenuButton(item: item, name: episode.video.videoName) }
-        case .live(let channel):
-            plate(title: channel.name, detail: channel.displayGroup, action: { store.watchFavorite(channel) }) {
-                ChannelLogo(channel: channel, size: 64)
-            }
         case .music(let saved):
             let track = store.favorites.liked(saved)
             plate(title: track.displayTitle, detail: track.displayArtistLine, action: { store.music.play(track) }) {
@@ -604,14 +588,13 @@ private struct WatchNowPhoneFavorite: View {
         case .cloud(let file):
             let cloud = CloudFile(id: file.fileID, name: file.fileName, isFolder: false, size: file.size)
             plate(title: file.fileName, detail: CloudFiles.drive(key: file.driveKey)?.name ?? file.driveKey, action: { store.play(file) }) {
-                Image(systemName: cloud.symbol).font(.system(size: 40, weight: .medium)).foregroundStyle(cloud.tint)
+                Image(systemName: "doc.fill").font(.system(size: 40, weight: .medium)).foregroundStyle(.secondary)
             }
         }
     }
 
     private var name: String {
         switch item {
-        case .live(let channel): channel.name
         case .music(let track): track.title
         case .cloud(let file): file.fileName
         case .video(let video): video.videoName

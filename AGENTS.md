@@ -9,6 +9,17 @@
 - Check again right before publishing (`git fetch origin && git merge-base --is-ancestor origin/main HEAD`). If
   `origin/main` moved during the build, pull and rebuild. Never deploy the website or push from a tree behind it.
 
+## Lite macOS app
+
+- `Scripts/build-lite.sh` builds the trimmed macOS app from the installed `/Applications/LumaBox.app` template with
+  the Command Line Tools SDK (no Xcode; its CLT SDK lacks the SwiftUIMacros plugin):
+  `mise exec -- env JDK_HOME="$(mise exec -- printenv JAVA_HOME)" SOURCE_APP=/Applications/LumaBox.app APP="$PWD/build/release-local/LumaBox.app" bash Scripts/build-lite.sh`.
+- Package from `build/release-local`: DMG with `hdiutil -format UDBZ` (then ad-hoc `codesign` the DMG) and ZIP with
+  `zip -q -9 -r -y`; verify with `codesign --verify --deep --strict`, `hdiutil verify` and `unzip -tq`; report
+  app/binary/DMG/ZIP sizes and sha256. Check artifact timestamps before reporting a rebuild.
+- Deleting a feature means deleting its code, entries, resources, localisation keys and build-script references, not
+  hiding it in `hiddenSections` or behind a compat shim.
+
 ## Verifying
 
 - `Scripts/verify.sh` is the full check (macOS, iOS and tvOS builds, then every test). Run it once, right before you

@@ -138,9 +138,6 @@ struct PlaybackView: View {
     @State private var showsDanmakuSettings = false
     @State private var showsSubtitleSettings = false
     @State private var showsEpisodes = false
-    @State private var showsChannels = false
-    /// The live channel's program guide (#4170).
-    @State private var showsGuide = false
     #if os(iOS)
     @State private var showsErrorDetails = false
     #endif
@@ -231,8 +228,8 @@ struct PlaybackView: View {
                                  markSkip: { session.markSkip(intro: $0) },
                                  onlineSkips: session.looksUpSkipsOnline, setOnlineSkips: { session.looksUpSkipsOnline = $0 },
                                  chapters: session.chapters,
-                                 exitWhileWaiting: session.showsPicture ? nil : { dismiss() }, backPressed: pressedBack, zap: channelZap,
-                                 episodes: episodeChoices, channels: channelChoices,
+                                 exitWhileWaiting: session.showsPicture ? nil : { dismiss() }, backPressed: pressedBack,
+                                 episodes: episodeChoices, channels: nil,
                                  lines: session.lines.indices.map { L10n.text("Line %@", "\($0 + 1)") }, line: session.line,
                                  chooseLine: { session.choose(line: $0) }, transportBar: transportBar,
                                  replaySeekSession: session.canSeekReplay ? session : nil,
@@ -590,14 +587,6 @@ struct PlaybackView: View {
     }
 
     /// Up and down on the remote while a live channel plays with the picture bare (#5044, #4538): the channel above or
-    /// below in the list it was picked from, the same switch as the Previous and Next Channel buttons (`store.playing`).
-    private var channelZap: (@MainActor (LiveChannelZap.Direction) -> Void)? {
-        guard LiveChannelZap.offered(live: session.isLive, channel: channel, showsPicture: session.showsPicture,
-                                     failed: session.error != nil, lineup: store.lineup(for: channel)) else { return nil }
-        return { [store, channel] direction in
-            if let other = LiveChannelZap.target(from: channel, in: store.lineup(for: channel), going: direction) { store.playing = other }
-        }
-    }
 
     /// Finding danmaku by hand from the player's Danmaku menu (#1089). None for live channels: their comments are the room's.
     private var danmakuFinder: (() -> AnyView)? {
@@ -643,14 +632,6 @@ struct PlaybackView: View {
             panel: { AnyView(TVPlayerEpisodesPanel(channel: channel).environment(store)) })
     }
 
-    /// The list the live channel was picked from, for the info panel's Channel List tab (#1010): nil when there is none.
-    private var channelChoices: ChannelChoices? {
-        guard let lineup = store.lineup(for: channel) ?? store.replayLineup(for: channel) else { return nil }
-        let store = store, channel = channel
-        return ChannelChoices(key: "\(lineup.title):\(lineup.channels.count):\(channel.id)") {
-            AnyView(TVPlayerChannelsPanel(channel: channel).environment(store))
-        }
-    }
     #endif
 
     #if !os(tvOS)
@@ -666,8 +647,6 @@ struct PlaybackView: View {
             .playerControlsStyle()
         .subtitleImport(files: $importsSubtitleFile, address: $asksSubtitleAddress, search: $searchesSubtitles, subtitles: session.externalSubtitles, slot: subtitleSlot)
         .playerEpisodesSheet(isPresented: $showsEpisodes, channel: channel)
-        .playerChannelsSheet(isPresented: $showsChannels, channel: channel, session: session)
-        .playerGuideSheet(isPresented: $showsGuide, channel: channel, session: session)
         .sheet(isPresented: $showsDanmakuList) {
             DanmakuListView(player: session.player, comments: session.danmaku) { showsDanmakuList = false }
                 .danmakuListPresentation()
@@ -704,18 +683,6 @@ struct PlaybackView: View {
             }
             PlayerEpisodesButton(channel: channel, isPresented: $showsEpisodes) {
                 Image(systemName: PlayerEpisodesSheet.symbol).font(.headline).frame(width: 22, height: 22)
-            }
-            .chromeButton()
-            PlayerChannelsButton(channel: channel, session: session, isPresented: $showsChannels) {
-                Image(systemName: PlayerChannelsSheet.symbol).font(.headline).frame(width: 22, height: 22)
-            }
-            .chromeButton()
-            PlayerGuideButton(channel: channel, isPresented: $showsGuide) {
-                Image(systemName: PlayerGuideSheet.symbol).font(.headline).frame(width: 22, height: 22)
-            }
-            .chromeButton()
-            PlayerBackToLiveButton(channel: channel) {
-                Image(systemName: "dot.radiowaves.left.and.right").font(.headline).frame(width: 22, height: 22)
             }
             .chromeButton()
             CatalogPlaybackActions(channel: channel, session: session, offersSkip: true)
@@ -1610,7 +1577,6 @@ private struct NativePlayerView: UIViewControllerRepresentable {
     var backPressed: (@MainActor () -> Void)? = nil
     /// The remote's up and down clicks while a live channel plays bare (#5044, #4538): the channel above or below in its
     /// list. Nil while it loads, for a replay or a list of one: the clicks are AVKit's then.
-    var zap: (@MainActor (LiveChannelZap.Direction) -> Void)? = nil
     var episodes: EpisodeChoices? = nil
     var channels: ChannelChoices? = nil
     /// A live channel's lines, for the Lines menu (#679), and the one playing.
@@ -1768,38 +1734,17 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         /// Up and down clicks for `NativePlayerView.zap` (#5044). Presses only: a swipe on the touch surface never
         /// reaches them, so swiping down still opens the info panel.
         let zapUp = UITapGestureRecognizer(), zapDown = UITapGestureRecognizer()
-        var zap: (@MainActor (LiveChannelZap.Direction) -> Void)?
         override init() {
             super.init()
             back.allowedPressTypes = [NSNumber(value: UIPress.PressType.menu.rawValue)]
             back.delegate = self
             back.addTarget(self, action: #selector(pressedBack))
-            let zaps: [(UITapGestureRecognizer, UIPress.PressType)] = [(zapUp, .upArrow), (zapDown, .downArrow)]
-            for (recognizer, press) in zaps {
-                recognizer.allowedPressTypes = [NSNumber(value: press.rawValue)]
-                recognizer.allowedTouchTypes = []
-                recognizer.isEnabled = false
-                recognizer.delegate = self
-            }
-            zapUp.addTarget(self, action: #selector(pressedUp))
-            zapDown.addTarget(self, action: #selector(pressedDown))
         }
         @objc private func pressedBack() { exit?() }
-        @objc private func pressedUp() { zapped(up: true) }
-        @objc private func pressedDown() { zapped(up: false) }
-        private func zapped(up: Bool) {
-            MainActor.assumeIsolated { zap?(LiveChannelZap.Direction(up: up)) }
-        }
         private func isZap(_ recognizer: UIGestureRecognizer) -> Bool { recognizer === zapUp || recognizer === zapDown }
         /// Checked at each click, not only when SwiftUI updates the view: the transport bar and the info panel come and
         /// go without a new body, and a click while they show moves through them as before.
-        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard isZap(gestureRecognizer) else { return true }
-            return MainActor.assumeIsolated {
-                LiveChannelZap.handles(offered: zap != nil, controlsShown: transportBar?.visible == true,
-                                       presenting: controller?.presentedViewController != nil)
-            }
-        }
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool { true }
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
             !isZap(gestureRecognizer)
         }
@@ -1893,8 +1838,6 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         }
         context.coordinator.host = host
         controller.view.addGestureRecognizer(context.coordinator.back)
-        controller.view.addGestureRecognizer(context.coordinator.zapUp)
-        controller.view.addGestureRecognizer(context.coordinator.zapDown)
         #if DEBUG
         // `-qaSync <seconds>` opens Subtitle & Sound Sync that long after the player opens (`SyncPanel.qaPick`).
         if let syncSession, SyncPanel.qaOpenAfter > 0 {
@@ -1941,9 +1884,6 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         context.coordinator.exit = exitWhileWaiting
         context.coordinator.back.isEnabled = exitWhileWaiting != nil
         context.coordinator.backPressed = backPressed
-        context.coordinator.zap = zap
-        context.coordinator.zapUp.isEnabled = zap != nil
-        context.coordinator.zapDown.isEnabled = zap != nil
         // The episodes, the chapters and the comment list are tabs in the info panel (swipe down), beside the video's own info.
         // Only whether there are comments decides the tabs: a live room's chat adds a comment at a time, and rebuilding
         // every tab for each one reset the panel and lost its focus (#4350). New comments refresh the kept Danmaku tab below.
@@ -3259,13 +3199,9 @@ private struct DesktopPlaybackView: View {
     @State private var showsSubtitleSettings = false
     @State private var showsSkip = false
     /// The TV sign-in that plays this Quark or UC file's original instead of the drive's compressed copy.
-    @State private var tvSignIn: CloudDriveQRLogin.Drive?
     @State private var showsEpisodes = false
     /// Subtitle & Sound Sync (`SyncPanel`), over the picture at the top.
     @State private var showsSync = false
-    @State private var showsChannels = false
-    /// The live channel's program guide (#4170).
-    @State private var showsGuide = false
     @AppStorage(PlaybackInfo.key) private var showsPlaybackInfo = false
     @StoredSetting(NetworkSpeedReadout.key) private var showsNetworkSpeed = false
     /// Devices with LumaBox open, for the Play On button; and the one the video was sent to.
@@ -3289,8 +3225,8 @@ private struct DesktopPlaybackView: View {
     private var showsChrome: Bool { idle.visible || session.error != nil }
     private var waitContent: PlaybackWaitContent? {
         guard var content = PlaybackWaitContent.make(session, channel: channel, store: store, linesHint: true) else { return nil }
-        let episodes = $showsEpisodes, channels = $showsChannels, inChannelList = content.linesInChannelList
-        content.openLines = { if inChannelList { channels.wrappedValue = true } else { episodes.wrappedValue = true } }
+        let episodes = $showsEpisodes
+        content.openLines = { episodes.wrappedValue = true }
         return content
     }
     /// Play, skip and the seek bar: not while the video loads, failed, or plays elsewhere.
@@ -3485,8 +3421,6 @@ private struct DesktopPlaybackView: View {
             if CastController.shared.device != nil { Task { await CastController.shared.stop() } }
         }
         .playerEpisodesSheet(isPresented: $showsEpisodes, channel: channel)
-        .playerChannelsSheet(isPresented: $showsChannels, channel: channel, session: session)
-        .playerGuideSheet(isPresented: $showsGuide, channel: channel, session: session)
         .sheet(isPresented: $showsDanmakuList) {
             DanmakuListView(player: session.player, comments: session.danmaku) { showsDanmakuList = false }
                 .danmakuListPresentation()
@@ -3496,7 +3430,6 @@ private struct DesktopPlaybackView: View {
         }
         .sheet(isPresented: $showsSubtitleSettings) { SubtitleSettingsSheet() }
         .sheet(isPresented: $showsSkip) { EpisodeSkipSettingsView(session: session).environment(store) }
-        .driveTVSignIn($tvSignIn) {}
         // Do not stop PiP here: hiding the window for Picture in Picture (`orderOut`) must leave the floating window
         // playing (#2533, #2318). `PlayerWindowController.windowWillClose` stops PiP when the window actually closes.
         .onDisappear { idle.detach(); window.volumeHUD.hide(); tvBrowser.stop(); CastController.shared.detach(); clock.detach() }
@@ -3662,12 +3595,9 @@ private struct DesktopPlaybackView: View {
         let previous = store.step(back: true, from: channel, session: session)
         let next = store.step(back: false, from: channel, session: session)
         let episodes = PlayerEpisodesSheet.offered(for: channel, in: store)
-        let channels = PlayerChannelsSheet.offered(for: channel, session: session, in: store)
-        let guide = PlayerGuideSheet.offered(for: channel, in: store)
-        let backToLive = PlayerBackToLiveButton<EmptyView>.offered(for: channel, in: store)
         return HStack(spacing: 12) {
             volumeControl
-            if seekable || previous != nil || next != nil || episodes || channels || guide || backToLive {
+            if seekable || previous != nil || next != nil || episodes {
                 HStack(spacing: 0) {
                     if let previous {
                         Button { previous.go() } label: { Image(systemName: "backward.end.fill") }
@@ -3680,24 +3610,6 @@ private struct DesktopPlaybackView: View {
                     if episodes {
                         PlayerEpisodesButton(channel: channel, isPresented: $showsEpisodes) {
                             labeled(PlayerEpisodesSheet.symbol, L10n.text("Episodes"))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    if channels {
-                        PlayerChannelsButton(channel: channel, session: session, isPresented: $showsChannels) {
-                            labeled(PlayerChannelsSheet.symbol, L10n.text("Channel List"))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    if guide {
-                        PlayerGuideButton(channel: channel, isPresented: $showsGuide) {
-                            labeled(PlayerGuideSheet.symbol, L10n.text("Program Guide"))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    if backToLive {
-                        PlayerBackToLiveButton(channel: channel) {
-                            labeled("dot.radiowaves.left.and.right", L10n.text("Back to Live"))
                         }
                         .buttonStyle(.plain)
                     }
@@ -3789,14 +3701,14 @@ private struct DesktopPlaybackView: View {
     private var optionsMenu: some View {
         DesktopOptionsMenu(channel: channel, session: session, window: window, frames: frames, playsElsewhere: playingOn != nil,
                            fillsFrame: $fillsFrame, pictureAspect: $pictureAspect, floats: $floats, showsSkip: $showsSkip, showsSubtitleSettings: $showsSubtitleSettings, showsSync: $showsSync,
-                           importsSubtitleFile: $importsSubtitleFile, asksSubtitleAddress: $asksSubtitleAddress, searchesSubtitles: $searchesSubtitles, subtitleSlot: $subtitleSlot, tvSignIn: $tvSignIn)
+                           importsSubtitleFile: $importsSubtitleFile, asksSubtitleAddress: $asksSubtitleAddress, searchesSubtitles: $searchesSubtitles, subtitleSlot: $subtitleSlot)
             .equatable()
     }
 
     private var optionsContextMenu: some View {
         DesktopOptionsMenu(channel: channel, session: session, window: window, frames: frames, playsElsewhere: playingOn != nil,
                            fillsFrame: $fillsFrame, pictureAspect: $pictureAspect, floats: $floats, showsSkip: $showsSkip, showsSubtitleSettings: $showsSubtitleSettings, showsSync: $showsSync,
-                           importsSubtitleFile: $importsSubtitleFile, asksSubtitleAddress: $asksSubtitleAddress, searchesSubtitles: $searchesSubtitles, subtitleSlot: $subtitleSlot, tvSignIn: $tvSignIn,
+                           importsSubtitleFile: $importsSubtitleFile, asksSubtitleAddress: $asksSubtitleAddress, searchesSubtitles: $searchesSubtitles, subtitleSlot: $subtitleSlot,
                            asContextMenu: true)
             .equatable()
     }
@@ -3864,7 +3776,6 @@ private struct DesktopOptionsMenu: View, Equatable {
     @Binding var asksSubtitleAddress: Bool
     @Binding var searchesSubtitles: Bool
     @Binding var subtitleSlot: ExternalSubtitles.Slot
-    @Binding var tvSignIn: CloudDriveQRLogin.Drive?
     var asContextMenu = false
     @AppStorage(VideoEnhancement.smoothKey) private var smoothsVideo = false
     @AppStorage(VideoEnhancement.hdrKey) private var convertsToHDR = false
@@ -3933,12 +3844,6 @@ private struct DesktopOptionsMenu: View, Equatable {
         // The source's qualities (原画, 代理…, #2371) and the stream's own.
         if PlayerQualityItems.offered(channel, session) {
             Menu(L10n.text("Quality")) { PlayerQualityItems(channel: channel, session: session) }
-        }
-        // A Quark or UC file playing as the drive's compressed copy: its TV sign-in plays the original.
-        if session.playsDriveCopy, let drive = DriveTVSignIn.offered(for: channel) {
-            Section(L10n.text("Playing a compressed copy")) {
-                Button { tvSignIn = drive } label: { Label(L10n.text("Play Original Quality…"), menuIcon: "tv") }
-            }
         }
         // Audio with full TrackLabel details: AVPlayerView's own menu names tracks by language alone, so several
         // Chinese tracks all read "中文" (#2204).
@@ -4295,7 +4200,6 @@ struct PlayerStep {
 
 extension Store {
     func step(back: Bool, from channel: Channel, session: PlaybackSession) -> PlayerStep? {
-        guard channel.replay == nil else { return nil }
         if let episode = back ? previousEpisode(before: channel) : nextEpisode(after: channel) {
             return PlayerStep(name: episode.name, busy: resolvingEpisode != nil) { [weak self] in
                 if back || !session.playUpcoming() { self?.selectEpisode(episode, from: channel) }
@@ -4305,9 +4209,6 @@ extension Store {
             return PlayerStep(name: file.name, busy: false) { [weak self] in
                 if back || !session.playUpcoming() { self?.playing = file }
             }
-        }
-        if let other = lineup(for: channel)?.neighbor(of: channel, back: back) {
-            return PlayerStep(name: other.name, busy: false, channel: true) { [weak self] in self?.playing = other }
         }
         return nil
     }
@@ -4349,9 +4250,9 @@ extension Store {
     session.scrobblesToTrakt = store.profile.isMain
     session.catalogDanmaku.enabled = UserDefaults.standard.object(forKey: DanmakuPreference.key) == nil
         || UserDefaults.standard.bool(forKey: DanmakuPreference.key)
-    if !resuming { session.start(channel, livePlaylist: store.liveLineup?.position(of: channel) != nil) }
+    if !resuming { session.start(channel, livePlaylist: false) }
     session.onPlaybackEnded = { [weak store, weak session] in
-        guard channel.replay == nil, let store, store.autoPlayNext else { return }
+        guard let store, store.autoPlayNext else { return }
         let file = store.nextFile(after: channel)
         let next = store.nextEpisode(after: channel)
         #if os(tvOS)
@@ -4377,7 +4278,7 @@ extension Store {
     // Near the end the next episode is resolved and queued, so it plays on without stopping to load.
     // Not an episode or file of a playlist played in order (#6024): its next entry follows it, not the title's next episode.
     session.playsOn = { [weak store] in
-        channel.replay == nil && store?.autoPlayNext == true && store?.videoPlaylists.endsAtItem(channel.historyContext) != true
+        store?.autoPlayNext == true && store?.videoPlaylists.endsAtItem(channel.historyContext) != true
     }
     // A short episode's next one is resolved while it plays (#1021), once its own start is out of the way and its
     // length is known.

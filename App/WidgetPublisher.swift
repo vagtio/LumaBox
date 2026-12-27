@@ -80,7 +80,7 @@ import WidgetKit
         guard let store else { return }
         withObservationTracking {
             _ = store.profile; _ = store.visibleHistory; _ = store.visibleFavorites; _ = store.followedShows.shows
-            _ = store.favorites.liveChannels; _ = store.favorites.musicTracks; _ = store.hiddenSections
+            _ = store.favorites.musicTracks; _ = store.hiddenSections
             _ = MangaStore.shared.history; _ = NovelStore.shared.shelf; _ = Profiles.shared.all
             _ = Incognito.shared.isOn; _ = AppLockSettings.shared.isAppLockOn; _ = AppLockSettings.shared.guards(store.profile)
             _ = ColorThemes.shared.current
@@ -135,7 +135,7 @@ import WidgetKit
         if !snapshot.locked {
             let watching = WidgetItems.watching(store.visibleHistory, profile: id)
             let favorites = WidgetItems.favorites(store.visibleFavorites, profile: id)
-            let channels = WidgetItems.channels(store.favorites.liveChannels, profile: id)
+            let channels = WidgetItems.channels([], profile: id)
             let songs = features.music ? WidgetItems.songs(store.favorites.musicTracks, profile: id) : []
             let shows = store.followedShows.shows
             let schedules = await AirSchedules.shared.cached(shows.map(\.id))

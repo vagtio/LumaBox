@@ -50,7 +50,6 @@ struct MobilePlayerView: View {
     @State private var asksSubtitleAddress = false
     @State private var searchesSubtitles = false
     /// The TV sign-in that plays this Quark or UC file's original instead of the drive's compressed copy.
-    @State private var tvSignIn: CloudDriveQRLogin.Drive?
     @State private var subtitleSlot = ExternalSubtitles.Slot.primary
     @State private var nowPlaying = VideoNowPlaying.shared
     /// Save Frame in the options (#1342).
@@ -118,13 +117,10 @@ struct MobilePlayerView: View {
     @State private var showsEpisodes = false
     /// Change Source's list of the other sources (#3981).
     @State private var showsSources = false
-    @State private var showsChannels = false
-    /// The live channel's program guide (#4170).
-    @State private var showsGuide = false
     private var waitingWithLines: PlaybackWaitContent? {
         guard var content = waiting else { return nil }
-        let episodes = $showsEpisodes, channels = $showsChannels, inChannelList = content.linesInChannelList
-        content.openLines = { if inChannelList { channels.wrappedValue = true } else { episodes.wrappedValue = true } }
+        let episodes = $showsEpisodes
+        content.openLines = { episodes.wrappedValue = true }
         // The wait's words keep off the controls' bottom rows while they show, the first load's as well as a stall's
         // (`PlaybackWaitContent.controlsTop`, #8439).
         if let top = PlaybackWaitPlacement.wordsTop(controlsShow: chromeVisible && !locked, bottomRows: showsTransport,
@@ -545,16 +541,7 @@ struct MobilePlayerView: View {
         .subtitleImport(files: $importsSubtitleFile, address: $asksSubtitleAddress, search: $searchesSubtitles, subtitles: session.externalSubtitles, slot: subtitleSlot)
         .playerEpisodesSheet(isPresented: $showsEpisodes, channel: channel)
         .playerSourcesSheet(isPresented: $showsSources, channel: channel)
-        .playerChannelsSheet(isPresented: $showsChannels, channel: channel, session: session)
-        .playerGuideSheet(isPresented: $showsGuide, channel: channel, session: session)
         #if DEBUG
-        // `-qaPlayerGuide <seconds>` opens the program guide that long after each channel starts, for screenshots (#4170).
-        .task(id: channel.id) {
-            let delay = UserDefaults.standard.double(forKey: "qaPlayerGuide")
-            guard delay > 0 else { return }
-            try? await Task.sleep(for: .seconds(delay))
-            if !Task.isCancelled { showsGuide = true }
-        }
         // `-qaSync <seconds>` opens Subtitle & Sound Sync that long after the player opens (`SyncPanel.qaPick`).
         .task {
             let delay = SyncPanel.qaOpenAfter
@@ -601,7 +588,6 @@ struct MobilePlayerView: View {
                 .presentationBackgroundInteraction(.enabled)
                 .presentationBackground(.clear)
         }
-        .driveTVSignIn($tvSignIn) {}
         // A sheet or prompt over the player holds the controls, as the seek bar does while held (#2341).
         .onChange(of: presentationOpen) { _, open in hold(open) }
     }
@@ -610,7 +596,7 @@ struct MobilePlayerView: View {
 
     private var keyboardEnabled: Bool {
         UIDevice.current.userInterfaceIdiom == .pad && scenePhase == .active && !locked && !pip.active && playingOn == nil
-            && !importsSubtitleFile && !asksSubtitleAddress && !searchesSubtitles && !showsEpisodes && !showsChannels && !showsGuide
+            && !importsSubtitleFile && !asksSubtitleAddress && !searchesSubtitles && !showsEpisodes
             && !showsDanmakuList && !showsDanmakuSettings && !showsSubtitleSettings && !showsSkip && !showsSync && !showsPanel
     }
 
@@ -619,8 +605,8 @@ struct MobilePlayerView: View {
     /// under it, so the viewer came back to a bare picture. The same set the hardware keyboard treats as "something
     /// is presented" (`keyboardEnabled`).
     private var presentationOpen: Bool {
-        showsDanmakuList || showsDanmakuSettings || showsSubtitleSettings || showsSkip || showsEpisodes || showsChannels || showsGuide
-            || importsSubtitleFile || asksSubtitleAddress || searchesSubtitles || tvSignIn != nil || showsPanel
+        showsDanmakuList || showsDanmakuSettings || showsSubtitleSettings || showsSkip || showsEpisodes
+            || importsSubtitleFile || asksSubtitleAddress || searchesSubtitles || showsPanel
     }
 
     private func keyboardAction(_ action: PlaybackKeyboard.Action) {
@@ -1226,7 +1212,6 @@ struct MobilePlayerView: View {
             state.fill = showsPictureSizeButton ? videoFill : nil
             state.aspect = showsPictureAspectButton ? pictureAspect : nil
         }
-        if session.isLive && showsFavoriteButton { state.favorite = .init(on: store.isFavorite(channel), channel: channel.name) }
         if pip.supported && allowsPictureInPicture { state.pip = .init(active: pip.active, canStart: pip.canStart) }
         // Filled while Sharper Picture, Smooth Motion or SDR to HDR is on.
         state.settingsFilled = pictureSwitches && (upscalesVideo || smoothsVideo || convertsToHDR)
@@ -1249,9 +1234,6 @@ struct MobilePlayerView: View {
         if !inline {
             if let next = store.step(back: false, from: channel, session: session) { state.next = .init(title: next.title(back: false), busy: next.busy) }
             state.episodes = PlayerEpisodesSheet.offered(for: channel, in: store)
-            state.channels = PlayerChannelsSheet.offered(for: channel, session: session, in: store)
-            state.guide = PlayerGuideSheet.offered(for: channel, in: store)
-            state.backToLive = PlayerBackToLiveButton<EmptyView>.offered(for: channel, in: store)
             state.danmaku = showsDanmakuButton ? showsDanmaku : nil
             state.subtitles = showsSubtitlesButton ? subtitlesShow : nil
             if showsSaveFrameButton {
@@ -1282,15 +1264,11 @@ struct MobilePlayerView: View {
         actions.settings = { openPanel() }
         actions.pickFill = { pickVideoFill(videoFill.nextSize) }
         actions.pickAspect = pickPictureAspect
-        actions.favorite = { store.toggleFavorite(channel) }
         actions.pip = { pip.toggle() }
         actions.playPause = { session.togglePlayback() }
         actions.skip = { session.skip($0); sought() }
         actions.next = { store.step(back: false, from: channel, session: session)?.go() }
         actions.episodes = { showsEpisodes = true }
-        actions.channels = { showsChannels = true }
-        actions.guide = { showsGuide = true }
-        actions.backToLive = { if let live = store.liveChannel(for: channel) { store.playing = live } }
         actions.danmaku = { showsDanmaku.toggle() }
         actions.danmakuPanel = { openPanel(.danmaku) }
         actions.subtitles = { openPanel(.subtitles) }
@@ -1396,7 +1374,6 @@ struct MobilePlayerView: View {
         case .addSubtitleFile(let slot): subtitleSlot = slot; importsSubtitleFile = true
         case .addSubtitleAddress(let slot): subtitleSlot = slot; asksSubtitleAddress = true
         case .searchSubtitles(let slot): subtitleSlot = slot; searchesSubtitles = true
-        case .tvSignIn(let drive): tvSignIn = drive
         }
     }
 

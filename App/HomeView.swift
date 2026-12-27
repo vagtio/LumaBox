@@ -61,7 +61,6 @@ struct HomeView: View {
     private var showsPinnedSources: Bool { store.watchNowLayout.shows(HomeSection.pinnedSources.rawValue) }
     private var showsRecommendations: Bool { store.watchNowLayout.shows(HomeSection.recommendations.rawValue) }
     private var showsFavorites: Bool { store.watchNowLayout.shows(HomeSection.favorites.rawValue) }
-    private var showsLiveTV: Bool { false }
 
     private var classic: some View {
         // The column width, not the placeholders' own width. A row of fixed cards is wider than the
@@ -125,7 +124,6 @@ struct HomeView: View {
             || (showsPinnedSources && !store.pinnedSources.isEmpty)
             || showsRecommendations
             || (showsFavorites && !store.homeFavorites.isEmpty)
-            || (showsLiveTV && !store.liveSources.isEmpty)
     }
 
     @ViewBuilder private var sections: some View {
@@ -143,7 +141,7 @@ struct HomeView: View {
                     case .custom(let site, let custom): WatchNowCustomRow(site: site, custom: custom, config: config, classic: true)
                     }
                 }
-                if !(showsContinueWatching || showsPinnedSources || showsRecommendations || showsFavorites || showsLiveTV),
+                if !(showsContinueWatching || showsPinnedSources || showsRecommendations || showsFavorites),
                    noAddedRows { allHidden }
                 WatchNowEditButton()
             } else {
@@ -163,8 +161,6 @@ struct HomeView: View {
         case .recommendations: RecommendationsView(config: config)
         case .favorites:
             if !store.homeFavorites.isEmpty { favorites }
-        case .liveTV:
-            if !store.liveSources.isEmpty { playlists(config).id("live") }
         }
     }
 
@@ -186,9 +182,6 @@ struct HomeView: View {
             }
             if showsFavorites, !store.homeFavorites.isEmpty {
                 loadingSection(HomeSection.favorites.title, action: { openSection(.favorites) }) { cardRow }
-            }
-            if showsLiveTV, !store.liveSources.isEmpty {
-                loadingSection(HomeSection.liveTV.title, action: { openSection(.live) }) { ChannelSkeletonGrid(count: 3) }
             }
         }
     }
@@ -286,19 +279,14 @@ struct HomeView: View {
     }
 
     @ViewBuilder private var welcomeButtons: some View {
-        // There is no default subscription. A cloud drive works without one (Cloud Files), and a
-        // subscription address is added in Settings.
-        RouteLink { CloudDriveView() } label: {
-            Label(L10n.text("Sign In to Cloud Drive"), systemImage: "externaldrive.fill.badge.person.crop").lineLimit(1)
-        }
-        .controlButton(prominent: true).tint(Brand.accent)
-        #if os(tvOS)
-        .focused($primaryFocused)
-        #endif
+        // There is no default subscription; its address is added in Settings.
         Button { store.section = .settings } label: {
             Label(L10n.text("Add Subscription"), systemImage: "plus.circle.fill").lineLimit(1)
         }
-        .controlButton().disabled(store.importing)
+        .controlButton(prominent: true).tint(Brand.accent).disabled(store.importing)
+        #if os(tvOS)
+        .focused($primaryFocused)
+        #endif
     }
 
     private var showsPosterWall: Bool {
@@ -370,14 +358,6 @@ struct HomeView: View {
         }
     }
 
-    private func playlists(_ config: Subscription) -> some View {
-        VStack(alignment: .leading, spacing: Layout.headerSpacing) {
-            SectionHeader(title: L10n.text("Live TV")) { openSection(.live) }
-            // Every platform, then one row of playlists. Grouped (#3089): a playlist-only subscription's card
-            // shows the subscription's own name, as the Live tab does, instead of the playlist's generic one.
-            LiveSourceGrid(sources: store.liveSources.filter(\.isBuiltIn) + store.liveSources.filter { !$0.isBuiltIn }.prefix(3), titled: false, grouped: true)
-        }
-    }
 
 }
 
@@ -423,10 +403,6 @@ private struct HomeFavoriteCard: View {
     /// plate stuck out of it, and the remote could not press it: the tile's menu (press and hold) removes the favorite.
     @ViewBuilder private var tvBody: some View {
         switch item {
-        case .live(let channel):
-            tvButton(name: channel.name) { store.watchFavorite(channel) } label: {
-                media(ChannelLogo(channel: channel), title: channel.name, subtitle: channel.displayGroup)
-            }
         case .video(let video):
             let label = media(poster(url: video.poster, headers: video.posterHeaders), title: video.videoName, subtitle: video.sourceName)
             if let listing = video.listingVideo(), let client = store.catalogClient(for: video) {
@@ -448,7 +424,7 @@ private struct HomeFavoriteCard: View {
         case .cloud(let file):
             let cloud = CloudFile(id: file.fileID, name: file.fileName, isFolder: false, size: file.size)
             tvButton(name: file.fileName) { store.play(file) } label: {
-                FileRowLabel(symbol: cloud.symbol, tint: cloud.tint, title: file.fileName,
+                FileRowLabel(symbol: "doc.fill", tint: .gray, title: file.fileName,
                              subtitle: CloudFiles.drive(key: file.driveKey)?.name ?? file.driveKey)
             }
         }
@@ -463,8 +439,6 @@ private struct HomeFavoriteCard: View {
 
     @ViewBuilder private var cardBody: some View {
         switch item {
-        case .live(let channel):
-            ChannelCard(channel: channel) { store.watchFavorite($0) }
         case .video(let video):
             videoCard(video)
         case .episode(let episode):
@@ -530,7 +504,7 @@ private struct HomeFavoriteCard: View {
             Button {
                 if drag?.active != true { store.play(file) }
             } label: {
-                FileRowLabel(symbol: cloud.symbol, tint: cloud.tint, title: file.fileName, subtitle: driveName)
+                FileRowLabel(symbol: "doc.fill", tint: .gray, title: file.fileName, subtitle: driveName)
             }
             .rowCardButton()
             FavoriteHeartButton(item: .cloud(file), name: file.fileName)
@@ -668,7 +642,7 @@ private enum PosterSurface {
 /// A section of Watch Now that Settings can hide. Each one shows until it is switched off, in each profile on its own
 /// (`WatchNowLayout.shows`).
 enum HomeSection: String, CaseIterable, Identifiable {
-    case upNext, continueWatching, pinnedSources, recommendations, favorites, liveTV
+    case upNext, continueWatching, pinnedSources, recommendations, favorites
     var id: String { rawValue }
     /// The sections Watch Now has.
     static var available: [HomeSection] { allCases }
@@ -681,7 +655,6 @@ enum HomeSection: String, CaseIterable, Identifiable {
         case .pinnedSources: L10n.text("Pinned Sources")
         case .recommendations: L10n.text("Recommendations")
         case .favorites: L10n.text("Favorites")
-        case .liveTV: L10n.text("Live TV")
         }
     }
     var symbol: String {
@@ -691,7 +664,6 @@ enum HomeSection: String, CaseIterable, Identifiable {
         case .pinnedSources: "pin.fill"
         case .recommendations: "sparkles"
         case .favorites: AppSection.favorites.icon
-        case .liveTV: AppSection.live.icon
         }
     }
     var tint: Color {
@@ -701,7 +673,6 @@ enum HomeSection: String, CaseIterable, Identifiable {
         case .pinnedSources: .purple
         case .recommendations: .orange
         case .favorites: Brand.rose
-        case .liveTV: .red
         }
     }
 }

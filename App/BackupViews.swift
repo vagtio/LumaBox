@@ -902,10 +902,10 @@ struct BackupSendView: View {
         case .musicSources: "music.note"
         case .bookSources: "text.book.closed.fill"
         case .comicSources: "book.closed.fill"
-        case .liveSources: "dot.radiowaves.left.and.right"
         case .subtitleSources: "captions.bubble.fill"
         case .danmakuServers: "text.bubble.fill"
         case .servers: "externaldrive.fill"
+        case .liveSources: "dot.radiowaves.left.and.right"
         }
     }
 
@@ -923,10 +923,10 @@ struct BackupSendView: View {
         case .musicSources: L10n.text("Music Sources")
         case .bookSources: L10n.text("Book Sources")
         case .comicSources: L10n.text("Comic Sources")
-        case .liveSources: L10n.text("Live Plugins")
         case .subtitleSources: L10n.text("Subtitle Sources")
         case .danmakuServers: L10n.text("Danmaku Servers")
         case .servers: L10n.text("Cloud Files Servers")
+        case .liveSources: L10n.text("Live Plugins")
         }
     }
 

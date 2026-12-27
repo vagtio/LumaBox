@@ -71,8 +71,8 @@ public enum CloudFilesSource {
         case .uc: found = try await QuarkFiles.uc.search(query, page: page, size: pageSize)
         case .pan115: found = try await Pan115Files.shared.search(query, page: page, size: pageSize)
         case .baidu: found = try await BaiduFiles.shared.search(query, page: page, size: pageSize)
-        case .tianyi: found = try await TianyiFiles.shared.search(query, page: page, size: pageSize)
-        case .pan123: found = try await Pan123Files.shared.search(query, page: page, size: pageSize)
+        case .tianyi: return ([], 1)
+        case .pan123: return ([], 1)
         // Guangya's web page has no search to ask.
         case .guangya: return ([], 1)
         // China Mobile Cloud's search wants more of the web page's state than its sign-in; browse instead.

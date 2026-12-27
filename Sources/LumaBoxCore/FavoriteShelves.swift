@@ -36,7 +36,6 @@ extension FavoriteItem {
     /// The name the Favorites page shows, sorts and searches by.
     public var title: String {
         switch self {
-        case .live(let channel): channel.name
         case .video(let video): video.videoName
         case .episode(let episode): episode.video.videoName
         case .music(let track): track.title
@@ -47,7 +46,6 @@ extension FavoriteItem {
     /// The source it was saved from, for sorting by source; empty when it has none to show.
     public var sourceName: String {
         switch self {
-        case .live(let channel): channel.group
         case .video(let video): video.sourceName
         case .episode(let episode): episode.video.sourceName
         case .music(let track): track.artistLine

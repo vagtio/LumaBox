@@ -302,8 +302,6 @@ struct DiscoverBackdrop: View {
     let width: CGFloat
     let heroHeight: CGFloat
     let scrollY: CGFloat
-    let trailer: TMDBMatch.Trailer?
-    let playsTrailer: Bool
     /// With no hero poster, the theme's canvas in the page's appearance, as on the other tabs, instead of the plain
     /// near-black one (#4291).
     var plainFollowsScheme = false
@@ -325,9 +323,6 @@ struct DiscoverBackdrop: View {
                     Image(decorative: paint.image, scale: 1).resizable().scaledToFill()
                         .frame(width: width, height: heroHeight).clipped()
                 }
-                if let trailer, playsTrailer {
-                    DiscoverTrailer(trailer: trailer).frame(width: width, height: heroHeight).clipped()
-                }
                 LinearGradient(colors: [.black.opacity(0.5), .clear], startPoint: .leading, endPoint: .trailing)
                 LinearGradient(stops: [.init(color: .clear, location: 0.6), .init(color: Color(red: 0.018, green: 0.028, blue: 0.035), location: 1)], startPoint: .top, endPoint: .bottom)
             }
@@ -344,8 +339,6 @@ struct DiscoverBackdrop: View {
         }
         .discoverFullBleed()
         .accessibilityHidden(true)
-        .onChange(of: trailer?.key) { _, _ in videoReady = false }
-        .onChange(of: playsTrailer) { _, plays in if !plays { videoReady = false } }
         #endif
     }
 
@@ -417,21 +410,6 @@ struct DiscoverBackdrop: View {
                         }
                 }
                 }
-            }
-            if let trailer, playsTrailer {
-                // On the Mac the video runs on under the sidebar, mirrored there, while staying centred on the page
-                // (the inset is 0 elsewhere); elsewhere it spans the bleed as the art does. An overlay, so the wider
-                // video doesn't widen the page.
-                Color.clear.frame(width: width, height: heroHeight).overlay(alignment: leadingInset > 0 ? .trailing : .center) {
-                    DiscoverTrailer(trailer: trailer, mirrorWidth: leadingInset) { ready in
-                        withAnimation(.easeOut(duration: 0.4)) { videoReady = ready }
-                    }
-                        .frame(width: artWidth + leadingInset, height: heroHeight)
-                        .clipped()
-                }
-                    .offset(y: -max(0, scrollY) * 0.78)
-                    .opacity(max(0, 1 - max(0, scrollY) / (heroHeight * 0.35)))
-                    .allowsHitTesting(false)
             }
         }
     }

@@ -335,8 +335,7 @@ struct WidgetQuickActionsView: View {
 
     private var actions: [Action] {
         let features = entry.library.features
-        var list = [Action(id: "search", title: strings.text("Search"), symbol: "magnifyingglass", link: .section(.search)),
-                    Action(id: "live", title: strings.text("Live TV"), symbol: "antenna.radiowaves.left.and.right", link: .section(.live))]
+        var list = [Action(id: "search", title: strings.text("Search"), symbol: "magnifyingglass", link: .section(.search))]
         list.append(features.music ? Action(id: "music", title: strings.text("Music"), symbol: "music.note", link: .section(.music))
                     : Action(id: "discover", title: strings.text("Discover"), symbol: "sparkles.tv", link: .section(.discover)))
         if features.comics {

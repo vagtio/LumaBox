@@ -47,7 +47,7 @@ public enum TelegramSource {
     /// A subscription holding just this channel's source, read through the entry `origin` named if it named one.
     public static func subscription(_ channel: String, origin: URL) -> Subscription {
         let endpoint = TelegramEndpoint.split(origin)?.endpoint ?? .direct
-        return Subscription(origin: origin, importedAt: Date(), sites: [site(channel, endpoint: endpoint)], lives: [], raw: [:])
+        return Subscription(origin: origin, importedAt: Date(), sites: [site(channel, endpoint: endpoint)], raw: [:])
     }
 
     static func site(_ channel: String, endpoint: TelegramEndpoint = .direct) -> Site {

@@ -206,9 +206,9 @@ public actor DriveAccess {
         DriveKey(name: "ali_token", drive: .aliyun, read: { $0.token }, write: nil, account: nil),
         DriveKey(name: "baidu_cookie", drive: .baidu, read: { $0.baiduCookie ?? "" }, write: { $0.baiduCookie = $1 }, account: "BDUSS"),
         DriveKey(name: "pan115_cookie", drive: .pan115, read: { $0.pan115Cookie ?? "" }, write: { $0.pan115Cookie = $1 }, account: "UID"),
-        DriveKey(name: "tianyi_token", drive: .tianyi, read: { $0.tianyiToken ?? "" }, write: nil, account: nil),
-        DriveKey(name: "pan123_token", drive: .pan123, read: { $0.pan123Token ?? "" }, write: nil, account: nil),
-        DriveKey(name: "yun139_authorization", drive: .yun139, read: { $0.yun139Authorization ?? "" }, write: nil, account: nil),
+        DriveKey(name: "tianyi_token", drive: .tianyi, read: { _ in "" }, write: nil, account: nil),
+        DriveKey(name: "pan123_token", drive: .pan123, read: { _ in "" }, write: nil, account: nil),
+        DriveKey(name: "yun139_authorization", drive: .yun139, read: { _ in "" }, write: nil, account: nil),
         // The LumaBox account: one question covers all four. Read-only; the viewer's own values can't stand in for them.
         DriveKey(member: "lumabox_tier") { $0.tier.rawValue },
         DriveKey(member: "lumabox_points") { String($0.points) },

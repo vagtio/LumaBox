@@ -31,10 +31,7 @@ enum WidgetSamples {
         let upNext = items("show", subtitle: { days[$0] }, caption: { "S\($0 % 3 + 1) E\($0 + 4)" },
                            date: { now.addingTimeInterval(Double($0) * 86400) })
         let favorites = items("favorite", count: 14, subtitle: { _ in nil })
-        let channels = ["CCTV-1", "CCTV-5", "Hunan TV", "Dragon TV", "Jiangsu TV", "Phoenix", "BBC News", "NHK World", "CNA", "DW News",
-                        "France 24", "Arirang"].enumerated().map {
-            WidgetItem(id: "channel-\($0.offset)", title: $0.element, subtitle: "Favorites", link: .section(.live))
-        }
+        let channels: [WidgetItem] = []
         let songs = items("song", subtitle: { ["Aurora Lane", "The Weekdays", "Mira"][$0 % 3] })
         let profile = WidgetProfileSnapshot(profile: profile, watching: watching, favorites: favorites, upNext: upNext,
                                             channels: channels, likedSongs: songs, updated: now)

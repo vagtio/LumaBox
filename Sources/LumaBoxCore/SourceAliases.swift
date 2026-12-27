@@ -127,6 +127,6 @@ extension Subscription {
     /// The subscription with its sources under the viewer's names and notes (`SourceAliases`).
     @MainActor public func withAliases(_ aliases: SourceAliases) -> Subscription {
         guard !aliases.isEmpty else { return self }
-        return Subscription(origin: origin, importedAt: importedAt, sites: aliases.applied(to: sites, origin: origin), lives: lives, raw: raw)
+        return Subscription(origin: origin, importedAt: importedAt, sites: aliases.applied(to: sites, origin: origin), raw: raw)
     }
 }

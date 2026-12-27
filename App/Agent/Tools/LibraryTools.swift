@@ -221,7 +221,6 @@ import LumaBoxCore
 
     static func title(_ item: FavoriteItem) -> String {
         switch item {
-        case .live(let channel): channel.name
         case .video(let video): video.videoName
         case .episode(let episode): episode.video.videoName + " · " + episode.episodeName
         case .music(let track): track.title
@@ -231,7 +230,7 @@ import LumaBoxCore
 
     private static func favoritesList(_ args: AgentArguments, _ context: AgentToolContext) throws -> JSONValue {
         let store = context.store
-        let kind = try args.choice("kind", ["video", "episode", "live", "music", "cloud"])
+        let kind = try args.choice("kind", ["video", "episode", "music", "cloud"])
         let query = try args.string("query")
         let folder = try args.string("folder_id").map { try favoriteFolder($0, store) }
         let config = store.subscription
@@ -261,8 +260,6 @@ import LumaBoxCore
                     context.videoTitles[id] = video.videoName
                     fields["video_id"] = .str(id)
                 }
-            case .live(let channel):
-                fields["kind"] = .str("live"); fields["group"] = .text(channel.group)
             case .music(let track):
                 guard context.isAvailable(.music) else { return nil }
                 fields["kind"] = .str("music"); fields["artists"] = .text(track.artists.joined(separator: ", "))
@@ -387,9 +384,6 @@ import LumaBoxCore
         case .cloud(let file):
             store.play(file)
             return try await VideoTools.started(store, title: file.fileName)
-        case .live(let channel):
-            store.playing = channel
-            return .obj(["playing": .str(channel.name)])
         case .music(let track):
             try context.require(.music)
             store.music.play(store.favorites.liked(track))

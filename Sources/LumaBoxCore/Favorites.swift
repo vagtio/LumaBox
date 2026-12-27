@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 public enum FavoriteKind: String, Codable, Sendable, CaseIterable {
-    case live, video, episode, music, cloud
+    case video, episode, music, cloud
 }
 
 public struct FavoriteVideo: Codable, Hashable, Sendable {
@@ -100,7 +100,6 @@ public struct FavoriteCloudFile: Codable, Hashable, Sendable {
 }
 
 public enum FavoriteItem: Codable, Hashable, Sendable, Identifiable {
-    case live(Channel)
     case video(FavoriteVideo)
     case episode(FavoriteEpisode)
     case music(MusicTrack)
@@ -108,7 +107,6 @@ public enum FavoriteItem: Codable, Hashable, Sendable, Identifiable {
 
     public var kind: FavoriteKind {
         switch self {
-        case .live: .live
         case .video: .video
         case .episode: .episode
         case .music: .music
@@ -118,9 +116,6 @@ public enum FavoriteItem: Codable, Hashable, Sendable, Identifiable {
 
     public var key: String {
         switch self {
-        case .live(let channel):
-            if LiveCatalog.isRoomAddress(channel.url) { return "live|" + channel.url.absoluteString }
-            return "live|" + channel.id
         case .video(let video):
             return "video|" + EpisodeSkipSettings.scope(origin: video.origin, source: video.sourceKey, video: video.videoID)
         case .episode(let episode):
@@ -137,8 +132,6 @@ public enum FavoriteItem: Codable, Hashable, Sendable, Identifiable {
 
     public func matches(_ other: FavoriteItem) -> Bool {
         switch (self, other) {
-        case (.live(let saved), .live(let channel)):
-            return saved.id == channel.id || (LiveCatalog.isRoomAddress(channel.url) && saved.url == channel.url)
         default:
             return key == other.key
         }
@@ -148,6 +141,29 @@ public enum FavoriteItem: Codable, Hashable, Sendable, Identifiable {
 struct FavoriteDocument: Codable {
     var version: Int
     var items: [FavoriteItem]
+
+    enum CodingKeys: String, CodingKey { case version, items }
+
+    init(version: Int, items: [FavoriteItem]) {
+        self.version = version
+        self.items = items
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decode(Int.self, forKey: .version)
+        struct Failable: Decodable {
+            let value: FavoriteItem?
+            init(from decoder: Decoder) throws { value = try? FavoriteItem(from: decoder) }
+        }
+        items = try container.decode([Failable].self, forKey: .items).compactMap(\.value)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(version, forKey: .version)
+        try container.encode(items, forKey: .items)
+    }
 }
 
 /// Liked songs of the listener's own servers and folders, saved apart from `FavoriteDocument` (#4817, #4860), with
@@ -248,9 +264,6 @@ extension FavoriteItem {
         if let data = Storage.data(defaults, Self.storageKey) {
             if let document = try? JSONDecoder().decode(FavoriteDocument.self, from: data), document.version == 2 {
                 items = document.items
-            } else if let channels = try? JSONDecoder().decode([Channel].self, from: data) {
-                items = channels.map { .live($0) }
-                migrated = true
             }
         }
         // Own songs saved in the favorites list itself (by a build before they were kept apart) move out of it.
@@ -318,21 +331,6 @@ extension FavoriteItem {
         if case .music(let track) = item { Self.musicToggled?(track, !removed) }
     }
 
-    /// Drops live channels saved from removed subscriptions. `sourceID` covers favorites saved by current builds;
-    /// `channelIDs` is the fallback for older favorites saved before channels carried their source (#5655). Only
-    /// favorites with no source are matched by address, so a channel re-liked from another source is left alone.
-    public func removeLive(sourceIDs: Set<String> = [], channelIDs: Set<String> = []) {
-        guard !sourceIDs.isEmpty || !channelIDs.isEmpty else { return }
-        let before = items.count
-        items.removeAll { item in
-            guard case .live(let channel) = item else { return false }
-            if let sourceID = channel.sourceID { return sourceIDs.contains(sourceID) }
-            return channelIDs.contains(channel.id)
-        }
-        guard items.count != before else { return }
-        persist()
-        notifyChange()
-    }
 
     /// Called after the listener likes (true) or unlikes a song: a song of their own server is starred there (#4817).
     @ObservationIgnored public static var musicToggled: (@MainActor (MusicTrack, Bool) -> Void)?
@@ -431,9 +429,6 @@ extension FavoriteItem {
         return FavoriteKind.allCases.filter(present.contains)
     }
 
-    public var liveChannels: [Channel] {
-        items.compactMap { if case .live(let channel) = $0 { channel } else { nil } }
-    }
 
     /// The songs saved with Like, newest first, which Liked Songs plays as one list.
     public var musicTracks: [MusicTrack] {

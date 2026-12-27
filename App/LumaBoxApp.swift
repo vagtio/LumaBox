@@ -25,13 +25,8 @@ import LumaBoxCore
     @State private var subscriptionRequest: SubscriptionImportRequest?
     /// Copy from iPhone or iPad: the QR code another device shows opens this sheet, which sends this device's backup.
     @State private var backupTransfer: BackupTransferLink?
-    /// A live plugin source link (`lumabox://install-source`), opened in Live Plugins.
-    @State private var pluginSourceLink: LivePluginSourceLink?
     #endif
     init() {
-        // First: an Apple TV whose preferences a live plugin's channel list made too big stopped at every launch, at the
-        // first save of anything (#8059, #8064).
-        LivePluginStorage.moveLongValuesAtLaunch()
         #if os(macOS)
         // Use thin overlay scrollers app-wide. With "Show scroll bars: Always" or a mouse attached,
         // AppKit otherwise draws wide legacy scrollers that crowd poster grids and the episode rail.
@@ -81,8 +76,6 @@ import LumaBoxCore
                 // The main window comes back the size and place it was left at (#1060).
                 .background { MacWindowFrameAutosave() }
                 #endif
-                // Discover's kept lists, read in the background now so the page opens complete, not built up under the viewer.
-                .task { if !store.hiddenSections.contains(.discover) { DiscoverPreload.start() } }
                 #if os(iOS) || os(macOS)
                 .task {
                     #if DEBUG
@@ -128,9 +121,7 @@ import LumaBoxCore
                     else if url.isFileURL { Task { if let file = await OpenedSubscriptionFile.open(url) { subscriptionRequest = .file(file) } } }
                     else if let link = DouyinHandoff.Link(url) { douyinHandoff = link }
                     else if let link = SubscriptionImportLink(url) { subscriptionRequest = .link(link) }
-                    else if let link = LivePluginSourceLink(url), store.extrasUnlocked { pluginSourceLink = link }
                 }
-                .sheet(item: $pluginSourceLink) { link in LivePluginSourceSheet(link: link).environment(store) }
                 .sheet(item: $douyinHandoff) { DouyinHandoffView(link: $0) }
                 .sheet(item: $subscriptionRequest) { SubscriptionImportView(request: $0) }
                 .sheet(item: $backupTransfer) { BackupSendView(link: $0) }
@@ -157,7 +148,7 @@ import LumaBoxCore
                 // Songs played wait on the device and go to the music charts together (MusicListenReporter).
                 // A day of use earns a point while signed in (Settings › Account).
                 // A Telegram sign-in the bot confirmed while the app was away is claimed on return (#5918).
-                .onChange(of: Incognito.shared.sessionID) { _, _ in DiscoverSources.discardStaleSearches() }
+
                 // A followed series may have aired new episodes since the last look (#1186), and a subscribed
                 // podcast published some (#8219): one check after the other.
                 .onChange(of: scenePhase) { _, phase in
@@ -237,22 +228,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 #if !os(tvOS)
 /// What a `lumabox://import?url=` link opens: the subscription it names, and the viewer's agreement. A page
 /// can point at a subscription, but nothing is downloaded before Add (#167).
-#if os(iOS) || os(macOS)
-/// Live Plugins in a sheet, adding the linked source.
-struct LivePluginSourceSheet: View {
-    let link: LivePluginSourceLink
-    @Environment(\.dismiss) private var dismiss
-    var body: some View {
-        NavigationStack {
-            LivePluginsView(initialSource: link.source)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L10n.text("Done")) { dismiss() } } }
-        }
-        #if os(macOS)
-        .frame(minWidth: 520, minHeight: 560)
-        #endif
-    }
-}
-#endif
 
 /// What asks to add a subscription: a web page's link, or a file opened with the app.
 enum SubscriptionImportRequest: Identifiable {

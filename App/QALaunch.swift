@@ -788,7 +788,6 @@ enum QALaunch {
             #endif
             case "licenses": LicensesView()
             case "bilibili-account": BilibiliAccountView(opensSource: true)
-            case "douyin-account": DouyinAccountView()
             #if !os(tvOS)
             case "douyin-login": DouyinLoginView { _ in }
             #endif
@@ -1270,7 +1269,7 @@ private struct QATitlePage: View {
     @State private var item: TMDBCatalog.Item?
     var body: some View {
         Group {
-            if let item { DiscoverDetailView(item: item) } else { ProgressView() }
+            ProgressView()
         }
         .task { item = await WorkTitles.shared.load(work) }
     }

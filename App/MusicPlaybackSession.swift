@@ -143,7 +143,7 @@ typealias MusicTrack = LumaBoxCore.MusicTrack
     var offersSpeed: Bool { track?.source != nil }
     /// Whether the track playing is a podcast episode (#7406): the transport skips back 15 and ahead 30 seconds instead of
     /// going to the previous or next track.
-    var isPodcast: Bool { track?.source?.podcastKey != nil }
+    var isPodcast: Bool { false }
     /// Repeat is for songs: an audiobook's chapters always go on to the next and stop at the book's end, whatever the
     /// songs repeat (#3907). A chapter played again, or the book from its first chapter, lost the listener's place.
     var offersRepeat: Bool { !isAudiobook }

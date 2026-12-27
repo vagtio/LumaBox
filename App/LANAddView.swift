@@ -144,7 +144,6 @@ import LumaBoxCore
             return
         }
         var message = store.notice ?? L10n.text("Added.")
-        if !submission.guide.isEmpty { message += "\n" + setGuide(submission, store) }
         outcome = message
         server?.update(.added(message))
     }
@@ -156,16 +155,6 @@ import LumaBoxCore
         server?.update(.declined)
     }
 
-    /// A program guide goes with the live playlist the address added, when it added exactly one (an M3U or TXT
-    /// playlist does); a subscription with several leaves the choice to Live TV.
-    private func setGuide(_ submission: LANDrop.Submission, _ store: Store) -> String {
-        guard let url = try? WebAddress.resolve(typed: submission.address),
-              let lives = store.documents[url.absoluteString]?.lives, lives.count == 1 else {
-            return L10n.text("The program guide wasn't set: this address has more than one live playlist, or none. Set it in Live TV.")
-        }
-        store.guideAddresses[lives[0].url.absoluteString] = submission.guide
-        return L10n.text("Program guide set for its live playlist.")
-    }
 
     /// The address as shown under the code: without the scheme.
     static func shown(_ url: URL) -> String {

@@ -5,7 +5,7 @@ public enum TVError: LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .invalidURL: L10n.text("Enter a valid HTTP or HTTPS URL.")
-        case .invalidConfiguration: L10n.text("No valid LumaBox sources or live playlists were found.")
+        case .invalidConfiguration: L10n.text("No valid LumaBox sources were found.")
         case .emptyPlaylist: L10n.text("No HTTP/HTTPS channels were found in this playlist.")
         case .http(let code): L10n.text("The server returned HTTP %lld.", code)
         case .unsupported(let reason): reason
@@ -304,26 +304,12 @@ public struct Site: Identifiable, Codable, Hashable, Sendable {
     public func hash(into hasher: inout Hasher) { hasher.combine(key) }
 }
 
-public struct LiveSource: Identifiable, Codable, Hashable, Sendable {
-    public let name: String
-    public let url: URL
-    public let headers: [String: String]
-    /// The program guide its subscription entry names (`epg`): an XMLTV file, or an address with `{name}` (#802).
-    public let guide: String?
-    /// The subscription's JAR spider, for a playlist on Android LumaBox's local server that only it can answer
-    /// (`LoopbackPlaylist`).
-    public var spider: LiveSpider?
-    public var id: String { name + "|" + url.absoluteString }
-    public init(name: String, url: URL, headers: [String: String] = [:], guide: String? = nil, spider: LiveSpider? = nil) {
-        self.name = name; self.url = url; self.headers = headers; self.guide = guide; self.spider = spider
-    }
-}
 
 public struct Subscription: Codable, Sendable {
     public let origin: URL
     public let importedAt: Date
     public let sites: [Site]
-    public let lives: [LiveSource]
+
     public let raw: [String: JSONValue]
     public var spiderURL: URL? {
         guard let fields = raw["spider"]?.string?.components(separatedBy: ";md5;"),
@@ -337,12 +323,9 @@ public struct Subscription: Codable, Sendable {
         do { raw = try SubscriptionDocument.decode(data) } catch {
             // A lone Python or JavaScript spider imports as a subscription that holds just that source.
             if let single = singleSpider(data, origin: origin) { return single }
-            // A bare M3U / TXT live playlist imports as a subscription that holds just that playlist.
-            guard isLivePlaylist(data, origin: origin) else { throw error }
-            return Subscription(origin: origin, importedAt: Date(), sites: [],
-                                lives: [LiveSource(name: L10n.text("Live TV"), url: origin, headers: headers)], raw: [:])
+            throw error
         }
-        if raw["sites"] == nil, raw["lives"] == nil,
+        if raw["sites"] == nil,
            raw["urls"] != nil || raw["storeHouse"] != nil {
             throw TVError.unsupported(L10n.text("This URL is a subscription directory. Import an individual subscription URL from it."))
         }
@@ -352,34 +335,7 @@ public struct Subscription: Codable, Sendable {
                   let api = v["api"]?.string, let type = v["type"]?.int, seen.insert(key).inserted else { return nil }
             return Site(key: key, name: Site.localizedName(v) ?? v["name"]?.string ?? key, type: type, api: api, raw: v)
         }.filter { !$0.isMusicSource }
-        // A playlist on Android LumaBox's local server may need the subscription's spider to answer it.
-        func spider() -> LiveSpider? {
-            LiveSpider.pick(sites, origin: origin, spider: raw["spider"]?.string?.components(separatedBy: ";md5;").first
-                .flatMap { try? WebAddress.resolve($0, relativeTo: origin) })
-        }
-        func live(_ v: [String: JSONValue], address: String, name: String?) -> LiveSource? {
-            let address = LoopbackPlaylist.normalize(address)
-            guard let url = (try? WebAddress.resolve(address, relativeTo: origin)) ?? LiveCatalog.platformAddress(address) else { return nil }
-            var headers = v["header"]?.object?.compactMapValues(\.string) ?? [:]
-            if let ua = v["ua"]?.string { headers["User-Agent"] = ua }
-            let guide = v["epg"]?.string.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
-            return LiveSource(name: name ?? L10n.text("Live TV"), url: url, headers: headers, guide: guide,
-                              spider: LoopbackPlaylist.isLoopback(url) ? spider() : nil)
-        }
-        let lives = (raw["lives"]?.array ?? []).flatMap { entry -> [LiveSource] in
-            guard let v = entry.object else { return [] }
-            if let address = v["url"]?.string {
-                return live(v, address: address, name: Site.localizedName(v) ?? v["name"]?.string).map { [$0] } ?? []
-            }
-            // LumaBox's first format: `{"group":"redirect","channels":[{"name":…,"urls":["proxy://do=live&…"]}]}`, where
-            // each channel is a playlist.
-            return (v["channels"]?.array ?? []).compactMap { channel -> LiveSource? in
-                guard let item = channel.object, let address = item["urls"]?.array?.first?.string,
-                      v["group"]?.string == "redirect" || address.lowercased().hasPrefix("proxy://") else { return nil }
-                return live(v, address: address, name: item["name"]?.string)
-            }
-        }
-        guard !sites.isEmpty || !lives.isEmpty else {
+        guard !sites.isEmpty else {
             // A bare MacCMS API address (…/api.php/provide/vod) answers with its catalogue, not a
             // configuration: no sites, no lives, just `class` and `list`. The runtime already speaks
             // to such an endpoint as a type 1 source, so the address imports as one (#3441), as a
@@ -389,9 +345,9 @@ public struct Subscription: Codable, Sendable {
             let site = Site(key: name, name: name, type: 1, api: origin.absoluteString,
                             raw: ["key": .string(name), "name": .string(name), "type": .number(1),
                                   "api": .string(origin.absoluteString)])
-            return Subscription(origin: origin, importedAt: Date(), sites: [site], lives: [], raw: [:])
+            return Subscription(origin: origin, importedAt: Date(), sites: [site], raw: [:])
         }
-        return Subscription(origin: origin, importedAt: Date(), sites: sites, lives: lives, raw: raw)
+        return Subscription(origin: origin, importedAt: Date(), sites: sites, raw: raw)
     }
 
     /// A MacCMS catalogue answer: a `class` list naming its categories (`type_id`/`type_name`) or a
@@ -403,32 +359,6 @@ public struct Subscription: Codable, Sendable {
         }
         return entries("class").contains { $0["type_id"] != nil && $0["type_name"]?.string != nil }
             || entries("list").contains { $0["vod_id"] != nil && $0["vod_name"]?.string != nil }
-    }
-    /// An M3U playlist, or a TXT one whose first channel line is a `group,#genre#` header or a `name,url`
-    /// channel, with at least one channel. A malformed JSON configuration never qualifies. Decoded and
-    /// scanned as the loader reads it (#5505): a GBK list, or one opening with comment or update lines the
-    /// parser skips, imports bare just as it plays inside a configuration's `lives[]`.
-    public static func isLivePlaylist(_ data: Data, origin: URL) -> Bool {
-        let text = Playlist.text(data)
-        let lines = text.replacingOccurrences(of: "\u{FEFF}", with: "").split(whereSeparator: \.isNewline)
-            .lazy.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.prefix(50)
-        var channels = 0, others = 0
-        for line in lines {
-            if line.hasPrefix("#EXTM3U") || line.hasPrefix("#EXTINF:") {
-                return (try? Playlist.parse(text, origin: origin)) != nil
-            }
-            // Lines the parser skips — comments, and lines with no comma to split a name from an address.
-            if line.hasPrefix("#") || !line.contains(",") { continue }
-            let parts = line.split(separator: ",", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-            let playlist = parts.count == 2 && (parts[1] == "#genre#" || parts[1].contains("://"))
-            if playlist, channels + others == 0 { return (try? Playlist.parse(text, origin: origin)) != nil }
-            // A notice with a comma in it before the channels (#8735): the lines after it decide, by an address right
-            // after the comma, which neither JSON nor a script has.
-            let entry = parts.count == 2 && !"{[\"'".contains(line.first!)
-                && (parts[1] == "#genre#" || parts[1].firstMatch(of: /^[A-Za-z][A-Za-z0-9+.-]*:\/\//) != nil)
-            if entry { channels += 1 } else { others += 1 }
-        }
-        return channels > 1 && channels > others && (try? Playlist.parse(text, origin: origin)) != nil
     }
 }
 
@@ -467,15 +397,6 @@ extension Subscription {
     }
 }
 
-/// Another address of a live channel, with the request headers it needs (#679).
-public struct ChannelLine: Codable, Hashable, Sendable {
-    public let url: URL
-    public let headers: [String: String]
-    public var catchup: ChannelCatchup?
-    public init(url: URL, headers: [String: String] = [:], catchup: ChannelCatchup? = nil) {
-        self.url = url; self.headers = headers; self.catchup = catchup
-    }
-}
 
 public struct Channel: Identifiable, Codable, Hashable, Sendable {
     public let name: String
@@ -497,30 +418,6 @@ public struct Channel: Identifiable, Codable, Hashable, Sendable {
     /// playing: the player's Quality menu (#2371). Not saved.
     public var qualities: [String] = []
     public var quality: String? = nil
-    /// A live channel's other addresses, after `url`: a playlist that lists the channel more than once in a group, or
-    /// LumaBox's `url1#url2`. The player tries the next when one doesn't play (#679). Saved with a favorite.
-    public var alternates: [ChannelLine] = []
-    /// The playlist's `tvg-id` (or `tvg-name`) for the channel, to find it in a program guide (#802). Saved.
-    public var guideID: String? = nil
-    /// The live source this channel was loaded from, so favorites can be cleaned when that source is removed (#5655).
-    /// Saved with a favorite; older favorites have none and are matched by their address instead.
-    public var sourceID: String? = nil
-    /// Provider-declared history support for this address, saved with favorites.
-    public var catchup: ChannelCatchup? = nil
-    /// A finite programme generated from a catchup declaration; never a live-room or automatic next-channel item.
-    public var replay: ProgrammeReplay? = nil
-    /// The original line used to request another interval of this replay, including after it is restored.
-    var replaySource: ChannelLine? = nil
-    /// Every address of the channel as a channel of its own, `url` first; just the channel when it has one.
-    public var lines: [Channel] {
-        [self] + alternates.map {
-            var line = Channel(name: name, group: group, url: $0.url, logo: logo, headers: $0.headers)
-            line.guideID = guideID
-            line.sourceID = sourceID
-            line.catchup = $0.catchup
-            return line
-        }
-    }
     /// The channel's name and group as shown, in the app's script (`ContentText`); playlists mostly
     /// name their channels in Simplified. The stored name is what favorites and the guide match on.
     public var displayName: String { ContentText.display(name) }
@@ -533,7 +430,7 @@ public struct Channel: Identifiable, Codable, Hashable, Sendable {
         self.historyContext = historyContext; self.resumePosition = resumePosition; self.subtitles = subtitles
         self.skips = skips; self.bilibiliPart = bilibiliPart
     }
-    private enum CodingKeys: String, CodingKey { case name, group, url, logo, headers, skipScope, historyContext, resumePosition, alternates, guideID, sourceID, catchup, replay, replaySource }
+    private enum CodingKeys: String, CodingKey { case name, group, url, logo, headers, skipScope, historyContext, resumePosition }
     /// Favorites saved before channels had lines have none.
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -545,11 +442,5 @@ public struct Channel: Identifiable, Codable, Hashable, Sendable {
         skipScope = try values.decodeIfPresent(String.self, forKey: .skipScope)
         historyContext = try values.decodeIfPresent(PlaybackHistoryContext.self, forKey: .historyContext)
         resumePosition = try values.decodeIfPresent(Double.self, forKey: .resumePosition)
-        alternates = try values.decodeIfPresent([ChannelLine].self, forKey: .alternates) ?? []
-        guideID = try values.decodeIfPresent(String.self, forKey: .guideID)
-        sourceID = try values.decodeIfPresent(String.self, forKey: .sourceID)
-        catchup = try values.decodeIfPresent(ChannelCatchup.self, forKey: .catchup)
-        replay = try values.decodeIfPresent(ProgrammeReplay.self, forKey: .replay)
-        replaySource = try values.decodeIfPresent(ChannelLine.self, forKey: .replaySource)
     }
 }

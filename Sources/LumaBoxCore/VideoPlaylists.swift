@@ -69,7 +69,7 @@ extension FavoriteItem {
                 && context.episodeName == episode.episodeName
         case .cloud(let file):
             return context.sourceKey == CloudFiles.sourceKey && context.episodeFlag == file.driveKey && context.episodeID == file.fileID
-        case .live, .music:
+        case .music:
             return false
         }
     }
@@ -131,7 +131,7 @@ extension FavoriteItem {
     public nonisolated static func accepts(_ item: FavoriteItem) -> Bool {
         switch item {
         case .video, .episode, .cloud: true
-        case .live, .music: false
+        case .music: false
         }
     }
 

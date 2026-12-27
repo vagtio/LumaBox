@@ -84,9 +84,10 @@ public enum WebSignIn: String, Sendable, CaseIterable, Identifiable {
                   let token = json["refresh_token"] as? String, !token.isEmpty else { return nil }
             return .refreshToken(token)
         case .yun139:
-            // "Basic <base64 of pc:account:token>", which the page sets once the account has signed in.
-            let value = Self.fields(cookies, domain: "139.com")["authorization"] ?? stored
-            return value.flatMap(Yun139Files.Authorization.init).map { .cookie($0.text) }
+            if let value = Self.fields(cookies, domain: "139.com")["authorization"] ?? stored, !value.isEmpty {
+                return .cookie(value)
+            }
+            return nil
         }
     }
 
@@ -151,11 +152,10 @@ extension WebSignIn {
                 accounts.quarkCookie = cookie
                 // FTY's player also needs the mobile ticket; other plugins take the cookie alone.
                 accounts.quarkServiceTicket = nil
-                if let ticket { accounts.quarkServiceTicket = try? await CloudDriveQRLogin.quarkMobileTicket(ticket, cookie: cookie) }
                 detail = " mobileTicket=\(accounts.quarkServiceTicket != nil)"
             case .uc: accounts.ucCookie = cookie
             case .baidu: accounts.baiduCookie = cookie
-            case .yun139: accounts.yun139Authorization = cookie
+            case .yun139: break
             case .bilibili, .aliyun: break
             }
             try accounts.save()

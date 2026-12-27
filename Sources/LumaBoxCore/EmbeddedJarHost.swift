@@ -205,8 +205,6 @@ public actor EmbeddedJarHost {
         input["deadline"] = .number(Self.deadline(kind))
         let json = String(decoding: try encoder.encode(input), as: UTF8.self)
         Diagnostics.shared.record(.info, "jar.request", "source=\(site.key) \(kind)\(params["flag"].map { " flag=\($0)" } ?? "") begin")
-        // A drive line may wait for the plugin's own sign-in code to be scanned: the app shows it meanwhile.
-        let signIn = params["wd"] == nil && kind != "warm" ? PluginSignIn.watch(folder: job, source: site.name) : nil
         var response: String
         do {
             if kind == "warm" {
@@ -219,9 +217,7 @@ public actor EmbeddedJarHost {
                     progress?.report(PluginPreparation.runtimeReady ? .loading : .preparing)
                 }
             }
-            await signIn?.end()
         } catch {
-            await signIn?.end()
             throw error
         }
         PluginPreparation.runtimeReady = true

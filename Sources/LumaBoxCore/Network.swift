@@ -168,41 +168,4 @@ public struct HTTPClient: Sendable {
         if let bundle = CatPawOpen.bundle(data, at: finalURL) { return try await CatPawOpen.subscription(bundle: bundle, origin: finalURL, http: self) }
         return try await Subscription.parse(data, origin: finalURL).sniffingScripts(http: self)
     }
-    public func channels(_ source: LiveSource) async throws -> [Channel] { try await playlist(source).channels }
-    /// A live source's channels, and the XMLTV guide its M3U header names, if any (#802).
-    public func playlist(_ source: LiveSource) async throws -> (channels: [Channel], guide: String?) {
-        if let platform = source.platform {
-            var channels = try await LiveCatalog.channels(platform)
-            for index in channels.indices { channels[index].sourceID = source.id }
-            return (channels, nil)
-        }
-        let (data, finalURL) = try await playlistData(source)
-        let text = Playlist.text(data)
-        // Every guide the header names, in order (#3810): the next one answers when one is down.
-        let guides = Playlist.guideAddress(in: text).map { GuideAddress.pieces($0).compactMap { try? WebAddress.resolve($0, relativeTo: finalURL).absoluteString } }
-        let guide = guides.flatMap { $0.isEmpty ? nil : $0.joined(separator: ", ") }
-        var channels = try Playlist.parse(text, origin: finalURL, headers: source.headers)
-        for index in channels.indices { channels[index].sourceID = source.id }
-        return (channels, guide)
-    }
-
-    /// A live source's playlist, also one that Android LumaBox players serve from their own local server
-    /// (`LoopbackPlaylist`), and where its relative addresses resolve: the address it came from, never the
-    /// Android server's 127.0.0.1:9978. A list given inline or answered by a plugin has none (nil).
-    func playlistData(_ source: LiveSource) async throws -> (Data, URL?) {
-        switch LoopbackPlaylist.route(source.url) {
-        case nil: return try await get(source.url, headers: source.headers)
-        case .playlist(let url)?: return try await get(url, headers: source.headers)
-        case .text(let text)?: return (Data(text.utf8), nil)
-        case .deviceFile?: throw LoopbackPlaylist.deviceFileError
-        case .spider(let query)?:
-            guard let spider = source.spider else { throw LoopbackPlaylist.needsPlugin }
-            let answer = try await CatalogClient(site: spider.site, origin: spider.origin, http: self, jarURL: spider.archive).spiderProxy(query)
-            if let location = answer.location, (300..<400).contains(answer.status) || answer.body.isEmpty {
-                return try await get(location, headers: source.headers)
-            }
-            guard (200..<300).contains(answer.status) else { throw TVError.http(answer.status) }
-            return (answer.body, nil)
-        }
-    }
 }

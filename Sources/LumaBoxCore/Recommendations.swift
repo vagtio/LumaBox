@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import Observation
 
-public struct PosterResource: Hashable, Sendable {
+public struct PosterResource: Hashable, Codable, Sendable {
     public let url: URL
     public let headers: [String: String]
     public static func artworkScope(_ url: URL) -> String { "artwork:" + url.absoluteString }
@@ -75,8 +75,8 @@ public struct PosterResource: Hashable, Sendable {
     }
 }
 
-public struct Recommendation: Identifiable, Hashable, Sendable {
-    public enum Destination: Hashable, Sendable {
+public struct Recommendation: Identifiable, Hashable, Codable, Sendable {
+    public enum Destination: Hashable, Codable, Sendable {
         case search(String)
         case detail(Video)
     }
@@ -119,6 +119,11 @@ public struct Recommendation: Identifiable, Hashable, Sendable {
         let categories: [Category]
         let date: Date
     }
+    private struct Snapshot: Codable {
+        let items: [Recommendation]
+        let categories: [Category]
+    }
+    private static func diskKey(_ key: String) -> String { AnswerCache.key("recommendations", key) }
     private var cache: [String: Cached] = [:]
     private var identity: String?
     private var generation = UUID()
@@ -134,25 +139,36 @@ public struct Recommendation: Identifiable, Hashable, Sendable {
     public func load(client: CatalogClient, subscriptionDate: Date, force: Bool = false) async {
         let key = "\(client.origin)|\(subscriptionDate.timeIntervalSince1970)|\(client.site.key)"
         let token = UUID(); generation = token
-        if identity != key { items = []; categories = [] }
+        if identity != key {
+            items = []; categories = []
+            // Show the last good answer at once while launching or after the ten-minute window; the fresh request updates it.
+            if !force, let kept = AnswerCache.shared.kept(Snapshot.self, for: Self.diskKey(key)) {
+                items = kept.value.items; categories = kept.value.categories
+                cache[key] = Cached(items: kept.value.items, categories: kept.value.categories, date: kept.fetched)
+            }
+        }
         identity = key; site = client.site; error = nil
         if !force, let cached = cache[key], Date().timeIntervalSince(cached.date) < 600 {
             items = cached.items; categories = cached.categories; busy = false; return
         }
+        let ticket = MediaCache.shared.ticket()
         busy = true
         do {
             let result = try await client.recommendationPage()
             try Task.checkCancellation()
             guard generation == token else { return }
             items = result.items; categories = result.categories; busy = false
-            cache[key] = Cached(items: result.items, categories: result.categories, date: Date())
+            let date = Date()
+            cache[key] = Cached(items: result.items, categories: result.categories, date: date)
+            AnswerCache.shared.store(Snapshot(items: result.items, categories: result.categories), for: Self.diskKey(key), fetched: date, ticket: ticket)
             if cache.count > 4, let oldest = cache.min(by: { $0.value.date < $1.value.date })?.key { cache[oldest] = nil }
         } catch {
             guard generation == token else { return }
             busy = false
             guard !Task.isCancelled else { return }
             Diagnostics.shared.failure("catalog", "recommendations \(client.reportContext)", error)
-            self.error = error.localizedDescription
+            // Keep the cached covers on screen when a refresh fails.
+            if items.isEmpty { self.error = error.localizedDescription }
         }
     }
 }

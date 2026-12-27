@@ -13,7 +13,6 @@ import LumaBoxCore
         tools += AppTools.make(context)
         tools += SettingsTools.make(context)
         tools += VideoTools.make(context)
-        tools += DiscoverTools.make(context)
         tools += LibraryTools.make(context)
         tools += SubscriptionTools.make(context)
         tools += ScriptTools.make(context)
@@ -21,7 +20,6 @@ import LumaBoxCore
         tools += SourceGroupTools.make(context)
         tools += MediaSourceTools.make(context)
         tools += CommunityTools.make(context)
-        tools += FeedTools.make(context)
         return tools
     }
 }
@@ -45,7 +43,6 @@ import LumaBoxCore
     /// TMDB titles the last Discover searches found, by title id.
     var titles: [String: TMDBCatalog.Item] = [:]
     /// RSS articles the last rss_articles listed, by article id.
-    var articles: [String: FeedArticle] = [:]
     /// The assistant's own music search, so Music's search page keeps the viewer's.
     lazy var musicSearch = MusicSearchModel(catalogs: MusicSearchModel.defaultCatalogs() + [MusicExtensionCatalog(), MusicSpiderCatalog()])
     init(store: Store) {

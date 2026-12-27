@@ -292,6 +292,10 @@ public enum RowOrder {
     }
 
     func load(_ key: String, force: Bool, context: String, fetch: @escaping @Sendable () async throws -> [Video]) {
+        let diskKey = AnswerCache.key("watchNowRow", key)
+        if !force, rows[key] == nil, let kept = AnswerCache.shared.kept([Video].self, for: diskKey) {
+            rows[key] = Row(videos: kept.value, date: kept.fetched)
+        }
         if !force, let row = rows[key], Date().timeIntervalSince(row.date) < 600 { return }
         guard loading[key] == nil else { return }
         loading[key] = Task { [weak self] in
@@ -304,7 +308,9 @@ public enum RowOrder {
                 guard let self, !Task.isCancelled else { return }
                 var seen = Set<String>()
                 let videos = page.filter { seen.insert($0.id).inserted }
-                if rows[key]?.videos != videos { rows[key] = Row(videos: videos, date: Date()) } else { rows[key]?.date = Date() }
+                let date = Date()
+                if rows[key]?.videos != videos { rows[key] = Row(videos: videos, date: date) } else { rows[key]?.date = date }
+                AnswerCache.shared.store(videos, for: diskKey, fetched: date)
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 Diagnostics.shared.failure("catalog", "watch now row \(context)", error)

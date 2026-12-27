@@ -81,7 +81,7 @@ import LumaBoxCore
             "subscription_id": .str(AgentLookup.subscriptionID(entry)), "name": .str(title(entry)),
             "host": .str(AgentLookup.host(entry.address)), "enabled": .bool(entry.enabled),
             "local_file": ImportedFiles.isImported(entry.address) ? .bool(true) : nil,
-            "sources": document.map { .num($0.sites.count) }, "live_playlists": document.flatMap { $0.lives.isEmpty ? nil : .num($0.lives.count) },
+            "sources": document.map { .num($0.sites.count) },
             "error": .text(store.subscriptionErrors[entry.address].map { AgentToolKit.clip($0, 200) }),
         ])
     }

@@ -616,9 +616,6 @@ final class PlayerControlsController: UIViewController {
         var list: [UIView] = [], choice: [UIView] = []
         if let value = s.next { nextButton.accessibilityLabel = value.title; nextButton.isEnabled = !value.busy; list.append(nextButton) }
         if s.episodes { name(episodes, PlayerEpisodesSheet.symbol, L10n.text("Episodes")); list.append(episodes) }
-        if s.channels { name(channels, PlayerChannelsSheet.symbol, tight ? nil : L10n.text("Channel List")); list.append(channels) }
-        if s.guide { name(guide, PlayerGuideSheet.symbol, tight ? nil : L10n.text("Program Guide")); list.append(guide) }
-        if s.backToLive { name(backToLive, "dot.radiowaves.left.and.right", L10n.text("Back to Live")); list.append(backToLive) }
         if let on = s.danmaku { danmaku.set(crossed: !on); danmaku.accessibilityValue = L10n.text(on ? "On" : "Off"); choice.append(danmaku) }
         if let on = s.subtitles { subtitles.set(symbol: on ? "captions.bubble.fill" : "captions.bubble"); choice.append(subtitles) }
         if let value = s.speed { setSpeed(value); choice.append(speed) }

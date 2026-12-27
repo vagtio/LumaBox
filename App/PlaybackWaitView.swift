@@ -292,7 +292,7 @@ struct PlaybackWaitView: View {
         return Text(L10n.text("Another line may be faster:")) + Text(" ") + Text(Image(systemName: "ellipsis.circle")) + Text(" › " + L10n.text("Episodes"))
         #else
         // The player's Episodes button (#524), or for a live channel's lines its Channel List button.
-        let (symbol, button) = wait.linesInChannelList ? (PlayerChannelsSheet.symbol, L10n.text("Channel List")) : (PlayerEpisodesSheet.symbol, L10n.text("Episodes"))
+        let (symbol, button) = (PlayerEpisodesSheet.symbol, L10n.text("Episodes"))
         return Text(L10n.text("Another line may be faster:")) + Text(" ") + Text(Image(systemName: symbol)) + Text(" " + button)
         #endif
     }

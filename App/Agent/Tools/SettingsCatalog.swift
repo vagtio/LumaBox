@@ -272,7 +272,7 @@ import LumaBoxCore
             list.append(AgentSetting(
                 id: "watch_now_" + section.rawValue.snakeCased, key: nil, title: { section.title },
                 titleKey: ["upNext": "Up Next", "continueWatching": "Continue Watching", "pinnedSources": "Pinned Sources",
-                           "recommendations": "Recommendations", "favorites": "Favorites", "liveTV": "Live TV"][section.rawValue], page: watchNow,
+                           "recommendations": "Recommendations", "favorites": "Favorites"][section.rawValue], page: watchNow,
                 kind: .bool, keywords: ["watch now", "home", "首页"], anchor: "watchNow",
                 read: { store in .bool(store.watchNowLayout.shows(section.rawValue)) },
                 write: { store, value in store.watchNowLayout.setShows(section.rawValue, AgentArguments.flag(value) ?? true) }))
@@ -324,17 +324,6 @@ import LumaBoxCore
                             choices: { BufferAhead.choices.map(Double.init) }, label: { BufferAhead.label(Int($0)) },
                             anchor: AppTools.platform == "macOS" ? "playback.bufferAhead" : "playback",
                             keywords: ["buffer", "cache", "preload", "seek", "stall", "缓冲", "预加载", "卡顿"]))
-        // The Live TV rows: whether favorited live rooms show if they are on the air.
-        list.append(flag("live_on_air_badges", LiveStatusProbe.enabledKey, "On-Air Badges", page: playback, standard: true,
-                         anchor: AppTools.platform == "macOS" ? "playback.liveOnAirBadges" : "playback",
-                         keywords: ["live", "on air", "off air", "badge", "favorites", "broadcasting", "直播", "开播", "未开播", "收藏"]))
-        list.append(flag("live_play_last_channel", LastLiveChannel.resumeKey, "Play Last Channel", page: playback, standard: false,
-                         anchor: "playback",
-                         keywords: ["live", "last channel", "resume", "直播", "上次频道"]))
-        // Same-named channels of different playlists as one channel with all their lines (#5947).
-        list.append(flag("live_merge_playlists", LiveLineIndex.enabledKey, "Merge Channels Across Playlists", page: playback, standard: false,
-                         anchor: AppTools.platform == "macOS" ? "playback.liveMergePlaylists" : "playback",
-                         keywords: ["live", "merge", "playlists", "lines", "backup", "直播", "合并", "线路", "播放列表", "备用"]))
         #if !os(tvOS)
         // The Fine Playback Speed row is on the Mac and iPhone/iPad pages only.
         list.append(flag("fine_playback_speed", PlaybackSpeed.fineControlKey, "Fine Playback Speed", page: playback, standard: false,

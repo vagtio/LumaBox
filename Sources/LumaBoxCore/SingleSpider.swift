@@ -45,7 +45,7 @@ extension Subscription {
         var site = Site(key: key, name: name, type: 3, api: api, raw: raw)
         // An address that names no `.py` or `.js` file runs as what its content showed.
         if site.runtime != runtime { site.detectedRuntime = runtime }
-        return Subscription(origin: origin, importedAt: Date(), sites: [site], lives: [], raw: ["sites": .array([.object(raw)])])
+        return Subscription(origin: origin, importedAt: Date(), sites: [site], raw: ["sites": .array([.object(raw)])])
     }
 }
 

@@ -116,8 +116,8 @@ public enum CloudFilesDrive: Hashable, Identifiable, Sendable {
         case .local: return "/"
         // Baidu Netdisk names folders by their path.
         case .baidu: return "/"
-        case .tianyi: return TianyiFiles.root
-        case .yun139: return Yun139Files.root
+        case .tianyi: return "/"
+        case .yun139: return "/"
         default: return "0"
         }
     }
@@ -173,12 +173,7 @@ public enum CloudFiles {
         if !accounts.ucCookie.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { drives.append(.uc) }
         if accounts.pan115Cookie?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false { drives.append(.pan115) }
         if accounts.baiduCookie?.contains("BDUSS") == true { drives.append(.baidu) }
-        if accounts.tianyiToken?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false { drives.append(.tianyi) }
-        if accounts.pan123Token?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false { drives.append(.pan123) }
-        if accounts.guangya?.refreshToken.isEmpty == false { drives.append(.guangya) }
-        if accounts.yun139Authorization?.isEmpty == false { drives.append(.yun139) }
         if !accounts.token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { drives.append(.aliyun) }
-        if accounts.xunlei?.refreshToken?.isEmpty == false { drives.append(.xunlei) }
         return drives + AListServers.load().map(CloudFilesDrive.alist) + LocalFolders.folders().map(CloudFilesDrive.local)
     }
 
@@ -211,12 +206,12 @@ public enum CloudFiles {
         case .uc: files = try await QuarkFiles.uc.list(folder)
         case .pan115: files = try await Pan115Files.shared.list(folder)
         case .baidu: files = try await BaiduFiles.shared.list(folder)
-        case .tianyi: files = try await TianyiFiles.shared.list(folder)
-        case .pan123: files = try await Pan123Files.shared.list(folder)
-        case .guangya: files = try await GuangyaFiles.shared.list(folder)
-        case .yun139: files = try await Yun139Files.shared.list(folder)
+        case .tianyi: files = []
+        case .pan123: files = []
+        case .guangya: files = []
+        case .yun139: files = []
         case .aliyun: files = try await AliyunFiles.shared.list(folder)
-        case .xunlei: files = try await XunleiFiles.shared.list(folder)
+        case .xunlei: files = []
         case .alist(let server) where server.isWebDAV: files = try await WebDAV.shared.list(server, path: folder)
         case .alist(let server) where server.isSMB: files = try await SMB.shared.list(server, path: folder)
         case .alist(let server) where server.isEmby: files = try await Emby.shared.list(server, id: folder)
@@ -294,12 +289,12 @@ public enum CloudFiles {
         case .uc: return try await QuarkFiles.uc.original(id, name: name)
         case .pan115: return try await Pan115Files.shared.link(id, name: name)
         case .baidu: return try await BaiduFiles.shared.original(id, name: name)
-        case .tianyi: return try await TianyiFiles.shared.link(id, name: name)
-        case .pan123: return try await Pan123Files.shared.link(id, name: name)
-        case .guangya: return try await GuangyaFiles.shared.link(id, name: name)
-        case .yun139: return try await Yun139Files.shared.link(id, name: name)
+        case .tianyi: throw TVError.unsupported(L10n.text("Tianyi Cloud is not available."))
+        case .pan123: throw TVError.unsupported(L10n.text("123pan is not available."))
+        case .guangya: throw TVError.unsupported(L10n.text("Guangya Cloud is not available."))
+        case .yun139: throw TVError.unsupported(L10n.text("China Mobile Cloud is not available."))
         case .aliyun: return try await AliyunFiles.shared.link(id, name: name)
-        case .xunlei: return try await XunleiFiles.shared.link(id, name: name)
+        case .xunlei: throw TVError.unsupported(L10n.text("Xunlei is not available."))
         case .alist(let server) where server.isWebDAV: return try await WebDAV.shared.source(server, path: id, name: name)
         case .alist(let server) where server.isSMB: return try await SMB.shared.source(server, path: id, name: name)
         case .alist(let server) where server.isEmby: return try await Emby.shared.source(server, id: id, name: name)
@@ -328,12 +323,12 @@ public enum CloudFiles {
         case .uc: return try await QuarkFiles.uc.stream(id, name: name)
         case .pan115: return try await Pan115Files.shared.stream(id, name: name)
         case .baidu: return try await BaiduFiles.shared.stream(id, name: name)
-        case .tianyi: return try await TianyiFiles.shared.stream(id, name: name)
-        case .pan123: return try await Pan123Files.shared.stream(id, name: name)
-        case .guangya: return try await GuangyaFiles.shared.stream(id, name: name)
-        case .yun139: return try await Yun139Files.shared.stream(id, name: name)
+        case .tianyi: throw TVError.unsupported(L10n.text("Tianyi Cloud is not available."))
+        case .pan123: throw TVError.unsupported(L10n.text("123pan is not available."))
+        case .guangya: throw TVError.unsupported(L10n.text("Guangya Cloud is not available."))
+        case .yun139: throw TVError.unsupported(L10n.text("China Mobile Cloud is not available."))
         case .aliyun: return try await AliyunFiles.shared.stream(id, name: name)
-        case .xunlei: return try await XunleiFiles.shared.stream(id, name: name)
+        case .xunlei: throw TVError.unsupported(L10n.text("Xunlei is not available."))
         case .alist(let server) where server.isWebDAV: return try await WebDAV.shared.stream(server, path: id, name: name)
         case .alist(let server) where server.isSMB: return try await SMB.shared.stream(server, path: id, name: name)
         case .alist(let server) where server.isEmby || server.isPlex:

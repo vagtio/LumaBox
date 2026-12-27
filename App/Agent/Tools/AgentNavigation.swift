@@ -34,7 +34,7 @@ private struct AgentPageFollower: ViewModifier {
 @MainActor enum AgentNavigator {
     /// The sections in the order the sidebar lists them, by the names the tools use.
     static let names: [(AppSection, String)] = [
-        (.home, "watch_now"), (.discover, "discover"), (.live, "live_tv"), (.music, "music"), (.manga, "manga"),
+        (.home, "watch_now"), (.discover, "discover"), (.music, "music"), (.manga, "manga"),
         (.novels, "novels"), (.search, "global_search"), (.sites, "sources"), (.files, "cloud_files"),
         (.history, "history"), (.favorites, "favorites"), (.downloads, "downloads"), (.settings, "settings"), (.rss, "rss"),
     ]
@@ -48,7 +48,7 @@ private struct AgentPageFollower: ViewModifier {
     /// The sections the viewer can open now: what the App Store build hides until a subscription is added (Music),
     /// and Manga, Novels and RSS with nothing subscribed, stay out. RSS is a page on Sources, opened there (`open`).
     static func sections(_ store: Store) -> [AppSection] {
-        names.map(\.0).filter { $0 == .rss ? !FeedStore.shared.feeds.isEmpty : !store.hiddenSections.contains($0) }
+        names.map(\.0).filter { !store.hiddenSections.contains($0) }
     }
 
     static func open(_ section: AppSection, in store: Store) throws {

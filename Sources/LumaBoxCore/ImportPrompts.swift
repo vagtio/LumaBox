@@ -144,15 +144,8 @@ extension ImportedFiles {
         return (books, rest, proposed, .replace)
     }
 
-    /// A picked file that is a local novel rather than a subscription: EPUB and PDF always, TXT unless
-    /// its head reads as a live playlist (the parser's own sniff, on a prefix so a long novel is not
-    /// decoded whole just to route it).
+    /// A picked file that is a local novel rather than a subscription.
     private static func isLocalBook(_ file: URL) -> Bool {
-        guard let format = NovelLocalBook.Format.from(name: file.lastPathComponent) else { return false }
-        guard format == .txt else { return true }
-        let scoped = file.startAccessingSecurityScopedResource()
-        defer { if scoped { file.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return false }
-        return !Subscription.isLivePlaylist(Data(data.prefix(262_144)), origin: file)
+        NovelLocalBook.Format.from(name: file.lastPathComponent) != nil
     }
 }

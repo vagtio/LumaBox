@@ -451,8 +451,11 @@ private struct DetailToolbarAppearance: NSViewRepresentable {
         }
 
         func detach() {
-            if let window = trackedWindow ?? self.window {
-                ToolbarAppearanceController.forWindow(window).remove(token: ObjectIdentifier(self))
+            // A closing window is already deallocating: never create a controller that
+            // would form a new weak reference to it (libobjc aborts in weak_register_no_lock).
+            if let window = trackedWindow ?? self.window,
+               let controller = ToolbarAppearanceController.existing(for: window) {
+                controller.remove(token: ObjectIdentifier(self))
             }
             trackedWindow = nil
             lastDetailRange = nil
@@ -506,6 +509,10 @@ private struct DetailToolbarAppearance: NSViewRepresentable {
     private var pendingSync = false
 
     private init(window: NSWindow) { self.window = window }
+
+    static func existing(for window: NSWindow) -> ToolbarAppearanceController? {
+        table.object(forKey: window)
+    }
 
     static func forWindow(_ window: NSWindow) -> ToolbarAppearanceController {
         if let existing = table.object(forKey: window) { return existing }

@@ -115,17 +115,6 @@ struct WatchNowTVPage: View {
                 }
                 .id("favorites")
             }
-        case .liveTV:
-            if !store.liveSources.isEmpty {
-                VStack(alignment: .leading, spacing: 0) {
-                    WatchNowTVHeading(title: L10n.text("Live TV"))
-                    // Every platform, then one row of playlists.
-                    LiveSourceGrid(sources: store.liveSources.filter(\.isBuiltIn) + store.liveSources.filter { !$0.isBuiltIn }.prefix(3), titled: false)
-                        .padding(.horizontal, DiscoverLayout.gutter).padding(.vertical, 24)
-                        .focusSection()
-                }
-                .id("live")
-            }
         }
     }
 }
@@ -137,7 +126,7 @@ private struct WatchNowTVBackdrop: View {
     let height: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
-        DiscoverBackdrop(paint: state.paint, width: width, heroHeight: height, scrollY: state.scrollY, trailer: nil, playsTrailer: false,
+        DiscoverBackdrop(paint: state.paint, width: width, heroHeight: height, scrollY: state.scrollY,
                          heroCover: true, coverFailed: state.coverFailed)
             .id(state.selected)
             .transition(.opacity)
@@ -500,10 +489,6 @@ private struct WatchNowTVFavorite: View {
                 WatchNowTVCover(title: episode.video.videoName, detail: episode.episodeName, poster: episode.video.poster, headers: episode.video.posterHeaders)
             }
             .cardButton().contextMenu { FavoriteMenuButton(item: item, name: episode.video.videoName) }
-        case .live(let channel):
-            plate(title: channel.name, detail: channel.displayGroup, action: { store.watchFavorite(channel) }) {
-                ChannelLogo(channel: channel).frame(width: 140, height: 140)
-            }
         case .music(let saved):
             let track = store.favorites.liked(saved)
             plate(title: track.displayTitle, detail: track.displayArtistLine, action: { store.music.play(track) }) {
@@ -512,14 +497,13 @@ private struct WatchNowTVFavorite: View {
         case .cloud(let file):
             let cloud = CloudFile(id: file.fileID, name: file.fileName, isFolder: false, size: file.size)
             plate(title: file.fileName, detail: CloudFiles.drive(key: file.driveKey)?.name ?? file.driveKey, action: { store.play(file) }) {
-                Image(systemName: cloud.symbol).font(.system(size: 72, weight: .medium)).foregroundStyle(cloud.tint)
+                Image(systemName: "doc.fill").font(.system(size: 72, weight: .medium)).foregroundStyle(.secondary)
             }
         }
     }
 
     private var name: String {
         switch item {
-        case .live(let channel): channel.name
         case .music(let track): track.title
         case .cloud(let file): file.fileName
         case .video(let video): video.videoName

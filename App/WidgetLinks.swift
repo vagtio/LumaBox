@@ -97,16 +97,12 @@ import LumaBoxData
             if let book = NovelStore.shared.shelf.first(where: { $0.book.id == id })?.book {
                 await push(Route { AnyView(NovelDetailView(book: book, continuesReading: true)) }, in: .novels, store)
             } else { show(.novels, store) }
-        case let .channel(id, _):
-            if let channel = store.favorites.liveChannels.first(where: { $0.id == id }) { store.watchFavorite(channel) } else { show(.live, store) }
+        case .channel: show(.home, store)
         case let .show(id, _):
             if let show = store.followedShows.shows.first(where: { $0.id == id }) {
-                await push(Route { AnyView(DiscoverDetailView(item: show.catalogItem)) }, in: .discover, store)
-            } else { show(.discover, store) }
-        case .upNext:
-            let schedules = await AirSchedules.shared.cached(store.followedShows.shows.map(\.id))
-            await push(Route { AnyView(DiscoverFollowingView(initial: schedules)) }, in: .discover, store)
-        case .calendar: show(.discover, store)
+                await store.searchVideos(show.name)
+            } else { show(.home, store) }
+        case .upNext, .calendar: show(.home, store)
         case let .section(section): show(appSection(section), store)
         case .nowPlaying: show(.music, store)
         case let .likedSongs(shuffled, _):
@@ -121,8 +117,8 @@ import LumaBoxData
     private static func appSection(_ section: WidgetSection) -> AppSection {
         switch section {
         case .home: .home
-        case .discover: .discover
-        case .live: .live
+        case .discover: .home
+        case .live: .home
         case .music: .music
         case .manga: .manga
         case .novels: .novels

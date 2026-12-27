@@ -317,7 +317,6 @@ extension Store {
         if !entry.enabled { return L10n.text("Off") }
         guard let copy = documents[entry.address] else { return L10n.text("Not loaded yet") }
         // A lone M3U / TXT playlist has no sources of its own; count what it brings instead.
-        if copy.sites.isEmpty, !copy.lives.isEmpty { return L10n.text("%lld live playlists", copy.lives.count) }
         return L10n.text("%lld sources", copy.sites.count)
     }
 }
@@ -329,7 +328,6 @@ enum SubscriptionExtra: Identifiable, Hashable {
     case manga(URL)
     case novel(URL)
     case lxSource(LXSource)
-    case livePlugin(LivePlugins.Installed)
 
     @MainActor static func all(_ store: Store) -> [SubscriptionExtra] { [] }
 
@@ -345,7 +343,6 @@ enum SubscriptionExtra: Identifiable, Hashable {
         case .manga(let url): "manga " + url.absoluteString
         case .novel(let url): "novel " + url.absoluteString
         case .lxSource(let source): "lx " + source.id
-        case .livePlugin(let plugin): "plugin " + plugin.pluginId
         }
     }
     @MainActor var title: String {
@@ -353,7 +350,6 @@ enum SubscriptionExtra: Identifiable, Hashable {
         case .manga(let url): MangaSources.title(of: url)
         case .novel(let url): NovelStore.shared.title(of: url)
         case .lxSource(let source): source.info.name
-        case .livePlugin(let plugin): plugin.name
         }
     }
     /// What it feeds, as a subscription's row shows its count, or Off.
@@ -362,7 +358,6 @@ enum SubscriptionExtra: Identifiable, Hashable {
         case .manga: L10n.text("Manga")
         case .novel: L10n.text("Novels")
         case .lxSource(let source): source.enabled ? L10n.text("Music") : L10n.text("Off")
-        case .livePlugin: L10n.text("Live Plugins")
         }
     }
     /// The value in its kind's section, where the kind goes without saying (#1261): a book list's size, or Off.
@@ -370,7 +365,7 @@ enum SubscriptionExtra: Identifiable, Hashable {
         switch self {
         case .novel(let url): NovelStore.shared.lists.first { $0.address == url }.map { L10n.text("%lld sources", $0.count) }
         case .lxSource(let source): source.enabled ? nil : L10n.text("Off")
-        case .manga, .livePlugin: nil
+        case .manga: nil
         }
     }
     var symbol: String {
@@ -378,7 +373,6 @@ enum SubscriptionExtra: Identifiable, Hashable {
         case .manga: "books.vertical.fill"
         case .novel: "text.book.closed.fill"
         case .lxSource: "music.note"
-        case .livePlugin: "puzzlepiece.extension.fill"
         }
     }
     var tint: Color {
@@ -386,7 +380,6 @@ enum SubscriptionExtra: Identifiable, Hashable {
         case .manga: .orange
         case .novel: .green
         case .lxSource(let source): source.enabled ? .pink : .gray
-        case .livePlugin: .purple
         }
     }
     var lxSource: LXSource? {
@@ -402,7 +395,6 @@ enum SubscriptionExtra: Identifiable, Hashable {
         case .manga(let url): MangaRepositoryView(url: url)
         case .novel(let url): NovelListView(url: url)
         case .lxSource(let source): LXSourcePage(source: source)
-        case .livePlugin(let plugin): LivePluginPage(plugin: plugin)
         }
     }
 
@@ -411,7 +403,6 @@ enum SubscriptionExtra: Identifiable, Hashable {
         case .manga(let url): MangaStore.shared.removeRepository(url)
         case .novel(let url): NovelStore.shared.removeList(url)
         case .lxSource(let source): LXSourceLibrary.shared.remove(source.id)
-        case .livePlugin(let plugin): LivePlugins.shared.uninstall(plugin.pluginId)
         }
     }
 }
@@ -1099,18 +1090,58 @@ enum SettingsNote {
         L10n.text("Keeps favorites, Continue Watching, subscriptions, the sources you pinned, hid or ordered, your music, comic, book and live sources, bookshelf and reading places, and your sign-ins the same on devices signed in to the same iCloud account. Sign-ins go through iCloud Keychain, end-to-end encrypted. Downloads stay on each device.")
     }
     static var support: String {
-        L10n.text("Supports LumaBox JSON subscriptions, M3U / TXT live playlists, and standard type 1 / type 4 JSON APIs. Media formats depend on the device. Local JavaScript and Python plugins are experimental on Mac, and JAR plugins are experimental on every platform; compatibility varies by source.")
+        L10n.text("Supports LumaBox JSON subscriptions and standard type 1 / type 4 JSON APIs. Media formats depend on the device. Local JavaScript and Python plugins are experimental on Mac, and JAR plugins are experimental on every platform; compatibility varies by source.")
+    }
+}
+
+/// The Mac Settings page's categories. Kept inside the Settings form as a picker instead of adding a second list under
+/// the app's sidebar: the sidebar stays the app's navigation, and a category shows only its own rows.
+private enum SettingsCategory: String, CaseIterable, Identifiable {
+    case appearance, playback, subtitles, picture, advanced, about
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .appearance: L10n.text("Appearance")
+        case .playback: L10n.text("Playback")
+        case .subtitles: L10n.text("Subtitles")
+        case .picture: L10n.text("Picture")
+        case .advanced: L10n.text("Advanced")
+        case .about: L10n.text("About")
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .appearance: "paintpalette.fill"
+        case .playback: "play.tv.fill"
+        case .subtitles: "captions.bubble.fill"
+        case .picture: "sparkles.tv"
+        case .advanced: "slider.horizontal.3"
+        case .about: "info.circle.fill"
+        }
+    }
+    /// The category that owns a searched row's anchor, so a result (or the assistant) opens its page before scrolling to it.
+    static func forAnchor(_ anchor: String) -> SettingsCategory {
+        if anchor.hasPrefix("settings.search playback.") {
+            let key = String(anchor.dropFirst("settings.search playback.".count))
+            if ["subtitleStyle", "subtitleSources", "subtitleLanguages", "subtitlePriority", "translationEngine"].contains(key) { return .subtitles }
+            if key == "dolbyVisionFEL" { return .picture }
+            return .playback
+        }
+        if anchor.hasPrefix("settings.search ") {
+            let name = String(anchor.dropFirst("settings.search ".count))
+            if ["subtitleStyle", "subtitleSources", "subtitleLanguages", "subtitlePriority", "translationEngine"].contains(name) { return .subtitles }
+            if ["sharperPicture", "smoothMotion", "sdrToHDR"].contains(name) { return .picture }
+            if ["localCache", "jarRuntime", "diagnostics", "privacy", "errorReports", "tmdbLookup", "metadataProxy", "keepSourceIntro", "sources"].contains(name) { return .advanced }
+            if ["softwareUpdate", "autoInstallUpdates", "releaseNotes", "licenses"].contains(name) { return .about }
+        }
+        return .appearance
     }
 }
 
 struct FormSettingsView: View {
     @Environment(Store.self) private var store
     @Environment(Updates.self) private var updates
-    @State private var cloudSummary = ""
-    @State private var bilibiliSummary = ""
-    @State private var douyinSummary = ""
-    /// The recommended sources that take a sign-in, each with its row's subtitle.
-    @State private var sourceSignIns: [(signIn: SourceSignIn, summary: String)] = []
     @AppStorage(DanmakuPreference.key) private var showsDanmaku = true
     @AppStorage(VideoEnhancement.upscaleKey) private var upscalesVideo = false
     @AppStorage(VideoEnhancement.smoothKey) private var smoothsVideo = false
@@ -1133,9 +1164,6 @@ struct FormSettingsView: View {
     @AppStorage(BilibiliCastController.key) private var receivesCasts = true
     @AppStorage(PlayOnController.key) private var receivesPlayOn = true
     @AppStorage(PlaybackInfo.key) private var showsPlaybackInfo = false
-    @StoredSetting(LastLiveChannel.resumeKey) private var playsLastChannel = false
-    @StoredSetting(LiveStatusProbe.enabledKey) private var showsOnAirBadges = true
-    @StoredSetting(LiveLineIndex.enabledKey) private var mergesPlaylists = false
     @StoredSetting(PageAutoPlay.key) private var autoPlays = PageAutoPlay.standard
     @StoredSetting(PageAutoPlay.seriesKey) private var autoPlaysSeries = PageAutoPlay.seriesStandard
     @AppStorage(MacPlayerWindowSize.key) private var playerWindowSize = MacPlayerWindowSize.keep.rawValue
@@ -1179,16 +1207,31 @@ struct FormSettingsView: View {
     @State private var jumpRequest: SettingsJumpRequest?
     /// Temporarily highlights the jumped-to row and clears automatically.
     @State private var highlightedTarget: String?
+    /// The Settings category shown in the form, kept while the page stays open.
+    @State private var settingsCategory: SettingsCategory = .appearance
 
     /// The pointer row's line: what the Sources tab holds.
     private var sourcesSummary: String {
         let count = store.subscriptions.count
         let subscriptions = count == 1 ? L10n.text("1 subscription") : L10n.text("%lld subscriptions", count)
-        // The drives only once one is signed in: "Not Signed In" beside a count read as the subscriptions' state.
-        return cloudSummary.isEmpty || cloudSummary == L10n.text("Not Signed In") ? subscriptions : subscriptions + " · " + cloudSummary
+        return subscriptions
     }
     private var version: String? {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String).flatMap { $0.isEmpty ? nil : L10n.text("Version %@", $0) }
+    }
+    private func showing(_ category: SettingsCategory) -> Bool {
+        #if os(macOS)
+        settingsCategory == category
+        #else
+        true
+        #endif
+    }
+    private var pageTitle: String {
+        #if os(macOS)
+        L10n.text(settingsCategory.title)
+        #else
+        L10n.text("Settings")
+        #endif
     }
 
     var body: some View {
@@ -1198,6 +1241,19 @@ struct FormSettingsView: View {
             ScrollViewReader { proxy in
             Form { Group {
                 heroSection
+                #if os(macOS)
+                Section {
+                    Picker(selection: $settingsCategory) {
+                        ForEach(SettingsCategory.allCases) { category in
+                            Label(L10n.text(category.title), systemImage: category.symbol).tag(category)
+                        }
+                    } label: {
+                        FormLabel(symbol: "square.grid.2x2.fill", tint: .gray, title: L10n.text("Category"))
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("settings.category")
+                }
+                #endif
 
 
 
@@ -1253,6 +1309,7 @@ struct FormSettingsView: View {
                 Text(L10n.text("Help & Feedback"))
             }
             #else
+            if showing(.advanced) {
             // Subscriptions, their live plugins and music, comic and book lists, cloud drives and platform sign-ins are
             // added and managed on the Sources tab; this row takes you there.
             Section {
@@ -1276,11 +1333,13 @@ struct FormSettingsView: View {
             OptionalRuntimeSettingsSection()
             #endif
 
+            }
             #endif
 
 
 
             #if !os(iOS)
+            if showing(.appearance) {
             Section {
                 FormLink(symbol: AppSection.home.icon, tint: Brand.cyan, title: L10n.text("Watch Now")) { WatchNowSettingsView() }
                     .settingsAnchor(.watchNow)
@@ -1312,7 +1371,7 @@ struct FormSettingsView: View {
                          value: L10n.text(showsMediaBadges ? "On" : "Off")) { MediaBadgesView() }
                     .accessibilityIdentifier("settings.mediaBadges")
                     .settingsAnchor(.mediaBadges)
-                Picker(selection: Binding(get: { store.launchSection ?? .discover }, set: { store.launchSection = $0 })) {
+                Picker(selection: Binding(get: { store.launchSection ?? .home }, set: { store.launchSection = $0 })) {
                     ForEach(AppSection.launchChoices.filter { !store.hiddenSections.contains($0) }) { Text($0.title).tag($0) }
                 } label: {
                     FormLabel(symbol: "house.fill", tint: .gray, title: L10n.text("Launch Page"))
@@ -1332,9 +1391,11 @@ struct FormSettingsView: View {
                 // Settings, so it is picked here.
                 languagePickerRows
             }
+            }
             #endif
 
             #if os(macOS)
+            if showing(.playback) {
             Section {
                 if store.extrasUnlocked {
                     Toggle(isOn: $showsDanmaku) {
@@ -1519,6 +1580,12 @@ struct FormSettingsView: View {
                     FormLabel(symbol: "globe", tint: .mint, title: L10n.text("Look Up Intro and Outro Times Online"), subtitle: L10n.text("Looks up a TV episode's or movie's intro and outro times in TheIntroDB, IntroDB and TheOtherDB, which then learn what you play. Their times show a Skip button; they don't skip by themselves."))
                 }
                 .settingsSwitch()
+            } header: {
+                Text(L10n.text("Playback"))
+            }
+            }
+            if showing(.subtitles) {
+                Section {
                 FormLink(symbol: "captions.bubble.fill", tint: .orange, title: L10n.text("Subtitle Style")) { SubtitleStyleView() }
                     .settingsAnchor(.subtitleStyle)
                 FormLink(symbol: "text.magnifyingglass", tint: .orange, title: L10n.text("Subtitle Sources")) { SubtitleSourcesView() }
@@ -1531,6 +1598,12 @@ struct FormSettingsView: View {
                     .settingsAnchor(.subtitlePriority)
                 SubtitleTranslationEnginePicker()
                     .settingsAnchor(.translationEngine)
+                } header: {
+                    Text(L10n.text("Subtitles"))
+                }
+                }
+                if showing(.picture) {
+                    Section {
                 // Dolby Vision 7 with a full enhancement layer: both layers composed in AetherEngine (Docs/dolby-vision-fel.md).
                 if DolbyVisionFEL.offered(aetherRuns: AetherEngineLoader.isAvailable) {
                     Toggle(isOn: $composesDolbyVisionFEL) {
@@ -1540,13 +1613,16 @@ struct FormSettingsView: View {
                     .settingsSwitch()
                     .accessibilityIdentifier("settings.dolbyVisionFEL")
                 }
+                }
+                }
+                if showing(.playback) {
+                    Section {
                 FormLink(symbol: "circle.dotted", tint: .indigo, title: L10n.text("Loading Animation")) { LoadingAnimationSettingsView() }
                 FormLink(symbol: "play.fill", tint: Brand.indigo, title: L10n.text("Play a URL")) { PlayURLView() }
                     .settingsAnchor(.playURL)
-            } header: {
-                Text(L10n.text("Playback"))
-            }
-            if VideoEnhancement.offered {
+                    }
+                }
+            if showing(.picture), VideoEnhancement.offered {
                 Section {
                     if VideoEnhancement.canUpscale {
                         Toggle(isOn: $upscalesVideo) {
@@ -1577,6 +1653,7 @@ struct FormSettingsView: View {
             }
             #endif
 
+            if showing(.advanced) {
             Section {
                 #if os(iOS)
                 // Local Cache is the storage card at the top.
@@ -1600,7 +1677,9 @@ struct FormSettingsView: View {
             } header: {
                 Text(L10n.text("Advanced"))
             }
+            }
 
+            if showing(.about) {
             #if os(iOS)
             // As in the Settings app: one-line rows with their state on the right, and the notes under
             // each group instead of a second line and a small link inside the row.
@@ -1664,10 +1743,11 @@ struct FormSettingsView: View {
                 Text(L10n.text("About"))
             }
             #endif
+            }
 
             // The thanks read as an appendix: under About, after the version and the licence, so the page
             // leads with the settings and ends with the credit.
-        }.settingsRows(glass: true) }
+        }.settingsRows(glass: true).id(settingsCategory) }
         #if os(iOS)
         // Cards a little closer together than the system's spacing, as the page now leads with cards.
         .listSectionSpacing(20)
@@ -1707,6 +1787,9 @@ struct FormSettingsView: View {
         .onChange(of: store.agentSettingsAnchor, initial: true) { _, anchor in
             guard let anchor else { return }
             store.agentSettingsAnchor = nil
+            #if os(macOS)
+            settingsCategory = SettingsCategory.forAnchor(anchor)
+            #endif
             jumpRequest = SettingsJumpRequest(anchor: anchor)
         }
         #if DEBUG
@@ -1738,14 +1821,14 @@ struct FormSettingsView: View {
             .settingsRows()
         }
         }
-        .settingsForm(L10n.text("Settings"), glow: true)
+        .settingsForm(pageTitle, glow: true)
         .pageSearchable(text: $searchQuery, isPresented: $searching, prompt: L10n.text("Search settings"))
         // Refreshed whenever Settings reappears, so a sign-in on the account page shows here.
         #if os(iOS)
         .task(id: store.profile.id) { traktSignedIn = await TraktAccount.shared.tokens != nil }
         .onAppear { Task { traktSignedIn = await TraktAccount.shared.tokens != nil } }
         #endif
-        .onAppear { bilibiliSummary = BilibiliAccount.load().summary; douyinSummary = DouyinAccount.load().summary; sourceSignIns = SourceSignIn.all.map { ($0, SourceAccount.load($0.id).summary) }; cloudSummary = CloudProvider.summary() }
+
     }
 
     @ViewBuilder private var heroSection: some View {
@@ -1893,11 +1976,9 @@ private enum SettingsSearchTarget: Hashable, Sendable {
     case sources
     case subscription(String)
     case hiddenSources
-    case hiddenLive
     case arrangeSubscriptions
     case removeSubscriptions
     case addSubscription
-    case livePlugins
     case comicSources
     case bookSources
     case extra(SubscriptionExtra)
@@ -1975,7 +2056,6 @@ private enum SettingsSearchTarget: Hashable, Sendable {
         case .extra(let extra): return "settings.extra " + extra.id
         case .sourceSignIn(let id): return "settings.signIn " + id
         case .language: return "settings.language"
-        case .livePlugins: return "settings.livePlugins"
         case .profiles: return "settings.profiles"
         case .licenses: return "settings.end"
         #if os(iOS)
@@ -2029,8 +2109,8 @@ extension SettingsSearchTarget {
     /// Managed on the Sources tab: a search result for it opens that tab.
     var inSourcesTab: Bool {
         switch self {
-        case .subscription, .hiddenSources, .hiddenLive, .arrangeSubscriptions, .removeSubscriptions, .addSubscription,
-             .livePlugins, .comicSources, .bookSources, .extra, .bilibili, .douyin, .sourceSignIn, .cloudDrive, .sourceVariables: true
+        case .subscription, .hiddenSources, .arrangeSubscriptions, .removeSubscriptions, .addSubscription,
+             .comicSources, .bookSources, .extra, .bilibili, .douyin, .sourceSignIn, .cloudDrive, .sourceVariables: true
         default: false
         }
     }
@@ -2240,6 +2320,9 @@ private extension FormSettingsView {
         }
         let request = SettingsJumpRequest(anchor: target.anchor)
         jumpRequest = request
+        #if os(macOS)
+        settingsCategory = SettingsCategory.forAnchor(target.anchor)
+        #endif
         // A row on a pushed page isn't in this form's scroll view. Open that page and carry the request
         // explicitly: a pushed route is built outside this form's environment tree (#3098).
         #if os(iOS)
@@ -2287,14 +2370,6 @@ private extension FormSettingsView {
         add(.addSubscription, title: L10n.text("Add Subscription"), section: secSubs,
             keywords: ["add", "url", "import", "tvbox", "m3u", "txt", "添加", "导入", "订阅"])
 
-        if store.extrasUnlocked || !store.livePlugins.isEmpty {
-            for plugin in store.livePlugins {
-                add(.extra(.livePlugin(plugin)), title: plugin.name, section: L10n.text("Live Plugins"),
-                    keywords: ["live", "plugin", "直播", "插件"])
-            }
-            add(.livePlugins, title: L10n.text("Live Plugins"), section: L10n.text("Live Plugins"),
-                keywords: ["live", "plugin", "angellive", "直播", "插件"])
-        }
         for source in store.lxSources {
             add(.extra(.lxSource(source)), title: source.info.name, section: L10n.text("Music"),
                 keywords: ["music", "lx", "洛雪", "音乐"])
@@ -2316,16 +2391,6 @@ private extension FormSettingsView {
                 keywords: ["novel", "book", "legado", "小说", "书源"])
         }
 
-        if store.extrasUnlocked {
-            add(.bilibili, title: L10n.text("Bilibili"), section: secSubs, subtitle: bilibiliSummary,
-                keywords: ["bilibili", "b站", "哔哩哔哩", "大会员"])
-            add(.douyin, title: L10n.text("Douyin"), section: secSubs, subtitle: douyinSummary,
-                keywords: ["douyin", "抖音", "直播"])
-            for entry in sourceSignIns {
-                add(.sourceSignIn(entry.signIn.id), title: entry.signIn.name, section: secSubs, subtitle: entry.summary,
-                    keywords: ["account", "sign in", "登录", "账号"])
-            }
-        }
         if let subscription = store.subscription, subscription.sites.contains(where: DriveAccess.applies(to:)) {
             add(.sourceVariables, title: L10n.text("Source Variables"), section: secSubs, subtitle: L10n.text("Cookies and sign-ins for sources"),
                 keywords: ["cookie", "env", "variable", "token", "变量", "环境变量"])
@@ -2408,10 +2473,6 @@ private extension FormSettingsView {
             keywords: ["auto", "play", "series", "episode", "自动", "播放", "剧集", "选集"])
         add(.playbackRow("fullScreen"), title: L10n.text("Start in Full Screen"), section: secPlayback,
             keywords: ["full", "screen", "全屏", "启动"])
-        add(.playbackRow("liveLastChannel"), title: L10n.text("Play Last Channel"), section: secPlayback,
-            keywords: ["live", "channel", "last", "resume", "直播", "频道", "上次", "自动播放"])
-        add(.playbackRow("liveOnAirBadges"), title: L10n.text("On-Air Badges"), section: secPlayback,
-            keywords: ["live", "on air", "off air", "badge", "favorites", "broadcasting", "直播", "开播", "未开播", "收藏"])
         add(.playbackRow("lockSide"), title: L10n.text("Lock Button"), section: secPlayback,
             keywords: ["lock", "button", "side", "锁定", "按钮"])
         add(.playbackRow("pip"), title: L10n.text("Picture in Picture"), section: secPlayback,
@@ -2528,8 +2589,6 @@ private extension FormSettingsView {
             keywords: ["auto", "play", "next", "自动", "播放", "下一集"])
         add(.playbackRow("autoPlaySeries"), title: L10n.text("Play Series Automatically"), section: secPlayback,
             keywords: ["auto", "play", "series", "episode", "自动", "播放", "剧集", "选集"])
-        add(.playbackRow("liveOnAirBadges"), title: L10n.text("On-Air Badges"), section: secPlayback,
-            subtitle: L10n.text("With On-Air Badges on, favorited live rooms show whether they are broadcasting."), keywords: ["live", "on air", "off air", "badge", "favorites", "broadcasting", "直播", "开播", "未开播", "收藏"])
         add(.startSpeed, title: L10n.text("Start Speed"), section: secPlayback,
             keywords: ["speed", "playback speed", "rate", "倍速", "速度", "播放速度"])
         add(.videoQuality, title: L10n.text("Default Quality"), section: secPlayback, subtitle: QualityDefault.note,
@@ -2724,9 +2783,6 @@ struct PlaybackSettingsView: View {
     @StoredSetting(PlaybackInfoHide.key) private var infoHideAfter = 0.0
     @StoredSetting(NetworkSpeedReadout.key) private var showsNetworkSpeed = false
     @StoredSetting(BufferAhead.key) private var bufferAhead = 0
-    @StoredSetting(LastLiveChannel.resumeKey) private var playsLastChannel = false
-    @StoredSetting(LiveStatusProbe.enabledKey) private var showsOnAirBadges = true
-    @StoredSetting(LiveLineIndex.enabledKey) private var mergesPlaylists = false
     @StoredSetting(AdSkip.key) private var skipsAds = true
     @StoredSetting(CloudflareCheckWindows.key) private var showsCloudflareChecks = true
     @StoredSetting(PageAutoPlay.key) private var autoPlays = PageAutoPlay.standard
@@ -2928,31 +2984,6 @@ struct PlaybackSettingsView: View {
                     .accessibilityIdentifier("settings.watchAutoPlaySeries")
                     .settingsAnchor(.playbackRow("autoPlaySeries"))
                 }
-            }
-            // Live TV opens on the channel watched last, skipping the playlist and the channel list (#3985).
-            SettingsGroup(title: L10n.text("Live TV"), footer: L10n.text("With Play Last Channel on, opening Live TV plays the channel you watched last, from the same playlist.") + " " + L10n.text("With On-Air Badges on, favorited live rooms show whether they are broadcasting.")
-                          + " " + L10n.text("With Merge Channels Across Playlists on, a channel also gets the lines of channels with the same name in your other playlists, and the player moves to the next line when one fails.")) {
-                Toggle(isOn: $playsLastChannel) {
-                    FormLabel(symbol: "dot.radiowaves.left.and.right", tint: .red, title: L10n.text("Play Last Channel"))
-                }
-                .settingsSwitch()
-                .accessibilityIdentifier("settings.liveLastChannel")
-                .settingsAnchor(.playbackRow("liveLastChannel"))
-                // Whether favorited live rooms are on the air, on the Favorites page.
-                Toggle(isOn: $showsOnAirBadges) {
-                    FormLabel(symbol: "checkmark.seal.fill", tint: .green, title: L10n.text("On-Air Badges"))
-                }
-                .settingsSwitch()
-                .accessibilityIdentifier("settings.liveOnAirBadges")
-                .settingsAnchor(.playbackRow("liveOnAirBadges"))
-                // Same-named channels of different playlists as one channel with all their lines (#5947, #5516).
-                Toggle(isOn: $mergesPlaylists) {
-                    FormLabel(symbol: "arrow.triangle.merge", tint: .indigo, title: L10n.text("Merge Channels Across Playlists"))
-                }
-                .settingsSwitch()
-                .onChange(of: mergesPlaylists) { _, _ in store.refreshLiveLineIndex() }
-                .accessibilityIdentifier("settings.liveMergePlaylists")
-                .settingsAnchor(.playbackRow("liveMergePlaylists"))
             }
             // The full-screen controls: which edge the lock is on (#1922), and Picture in Picture for those who
             // never want it (#1731).
@@ -3313,7 +3344,7 @@ struct AppearanceSettingsView: View {
                 .settingsAnchor(.categoryFilterRows)
             }
             SettingsGroup {
-                Picker(selection: Binding(get: { store.launchSection ?? .discover }, set: { store.launchSection = $0 })) {
+                Picker(selection: Binding(get: { store.launchSection ?? .home }, set: { store.launchSection = $0 })) {
                     ForEach(AppSection.launchChoices.filter { !store.hiddenSections.contains($0) }) { Text($0.title).tag($0) }
                 } label: {
                     FormLabel(symbol: "house.fill", tint: .green, title: L10n.text("Launch Page"))
@@ -3402,7 +3433,7 @@ struct AddSubscriptionSheet: View {
         NavigationStack {
             Form { Group {
                 Section {
-                    TextField(L10n.text("Subscription URL (LumaBox JSON, M3U or TXT)"), text: $store.subscriptionAddress, prompt: Text(L10n.text("Subscription URL (LumaBox JSON, M3U or TXT)")))
+                    TextField(L10n.text("Subscription URL (LumaBox JSON)"), text: $store.subscriptionAddress, prompt: Text(L10n.text("Subscription URL (LumaBox JSON)")))
                         .labelsHidden()
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never).keyboardType(.URL)
@@ -3415,21 +3446,21 @@ struct AddSubscriptionSheet: View {
                         .onSubmit(add)
                 } footer: {
                     if let error = store.importError { Text(error).foregroundStyle(Brand.amber) }
-                    else { Text(L10n.text("Paste the address of a LumaBox JSON subscription, an M3U or TXT live playlist, or an AList server.")) }
+                    else { Text(L10n.text("Paste the address of a LumaBox JSON subscription.")) }
                 }
                 Section {
                     Toggle(isOn: $checksBeforeImport) {
                         FormLabel(symbol: SubscriptionImportCheck.symbol, tint: .green, title: L10n.text("Check Before Importing"))
                     }
                     .disabled(store.importing)
-                } footer: { Text(L10n.text("Asks each source and live playlist first; when any don't respond or can't be checked, you choose what to import. Files and links from other devices import as they are.")) }
+                } footer: { Text(L10n.text("Asks each source first; when any don't respond or can't be checked, you choose what to import. Files and links from other devices import as they are.")) }
                 Section {
                     Button { choosesFile = true } label: {
                         FormLabel(symbol: "doc.badge.plus", tint: .orange, title: L10n.text("Add from File…"))
                             .foregroundStyle(.primary)
                     }
                     .disabled(store.importing)
-                } footer: { Text(L10n.text("A LumaBox JSON subscription, an M3U or TXT live playlist, Python (.py) and JavaScript (.js) spiders, or a local novel (TXT, EPUB or PDF), several at once.")) }
+                } footer: { Text(L10n.text("A LumaBox JSON subscription, Python (.py) and JavaScript (.js) spiders, or a local novel (TXT, EPUB or PDF), several at once.")) }
                 // A phone on the same network pastes the address into a page this device serves (#3719).
                 Section {
                     NavigationLink { LANAddView() } label: {
@@ -3694,20 +3725,7 @@ struct SubscriptionDetailView: View {
                 if let changeError { Text(changeError).foregroundStyle(.red) }
                 else if let changeNotice { Text(changeNotice).foregroundStyle(.green) }
                 else if let failure { Text(L10n.text("Couldn't refresh: %@", failure)) }
-                else if let copy { Text(L10n.text("Sources: %lld · Live playlists: %lld", copy.sites.count, copy.lives.count)) }
-            }
-            // A live subscription's playlists open their channels from here (#6580): after subscribing, watching meant
-            // a trip to the Live tab, which is not even on the tab bar when the viewer hid it.
-            if let lives = copy?.lives, !lives.isEmpty {
-                Section {
-                    ForEach(lives) { source in
-                        SettingsLinkRow(symbol: "dot.radiowaves.left.and.right", tint: .red, title: source.name) {
-                            ChannelListView(source: source)
-                        }
-                    }
-                } header: {
-                    Text(L10n.text("Live Playlists"))
-                }
+                else if let copy { Text(L10n.text("Sources: %lld", copy.sites.count)) }
             }
             Section {
                 // Reload this list alone, keeping the others' copies (#2198).
@@ -4352,9 +4370,6 @@ struct TVSettingsView: View {
     @StoredSetting(PlaybackInfoHide.key) private var infoHideAfter = 0.0
     @StoredSetting(NetworkSpeedReadout.key) private var showsNetworkSpeed = false
     @StoredSetting(BufferAhead.key) private var bufferAhead = 0
-    @StoredSetting(LastLiveChannel.resumeKey) private var playsLastChannel = false
-    @StoredSetting(LiveStatusProbe.enabledKey) private var showsOnAirBadges = true
-    @StoredSetting(LiveLineIndex.enabledKey) private var mergesPlaylists = false
     @StoredSetting(PageAutoPlay.key) private var autoPlays = PageAutoPlay.standard
     @StoredSetting(PageAutoPlay.seriesKey) private var autoPlaysSeries = PageAutoPlay.seriesStandard
     @AppStorage(DisplayModeRule.hdrOnlyKey) private var matchesHDROnly = false
@@ -4487,14 +4502,6 @@ struct TVSettingsView: View {
                         .accessibilityIdentifier("settings.watchAutoPlaySeries")
                 }
             }
-            // Live TV opens on the channel watched last (#3985).
-            TVSettingsSection(footer: L10n.text("With Play Last Channel on, opening Live TV plays the channel you watched last, from the same playlist.") + " " + L10n.text("With On-Air Badges on, favorited live rooms show whether they are broadcasting.")
-                              + " " + L10n.text("With Merge Channels Across Playlists on, a channel also gets the lines of channels with the same name in your other playlists, and the player moves to the next line when one fails.")) {
-                TVSettingsToggle(title: L10n.text("Play Last Channel"), isOn: $playsLastChannel)
-                TVSettingsToggle(title: L10n.text("On-Air Badges"), isOn: $showsOnAirBadges)
-                TVSettingsToggle(title: L10n.text("Merge Channels Across Playlists"), isOn: $mergesPlaylists)
-                    .onChange(of: mergesPlaylists) { _, _ in store.refreshLiveLineIndex() }
-            }
             // What plays when a source offers several qualities (#2609, #1708). Selecting the row moves to the next choice.
             TVSettingsSection(footer: QualityDefault.note) {
                 let mode = QualityDefault(rawValue: qualityDefault) ?? .standard
@@ -4581,7 +4588,7 @@ struct TVSettingsView: View {
             if store.extrasUnlocked { ContributorsSection() }
             if store.extrasUnlocked, AccountStore.shared.proAvailable { SupportersSection() }
             TVSettingsSection(title: L10n.text("About"),
-                              footer: store.extrasUnlocked ? L10n.text("Supports LumaBox JSON subscriptions, M3U / TXT live playlists, and standard type 1 / type 4 JSON APIs. Media formats depend on the device. Local JavaScript and Python plugins are experimental on Mac, and JAR plugins are experimental on every platform; compatibility varies by source.") : nil) {
+                              footer: store.extrasUnlocked ? L10n.text("Supports LumaBox JSON subscriptions and standard type 1 / type 4 JSON APIs. Media formats depend on the device. Local JavaScript and Python plugins are experimental on Mac, and JAR plugins are experimental on every platform; compatibility varies by source.") : nil) {
                 TVSettingsLink(title: L10n.text("Open Source Licenses")) { LicensesView() }
             }
         }
@@ -4792,7 +4799,7 @@ struct LaunchPageSettingsView: View {
 /// Sections the app hides by itself (Manga with no comic sources, say) stay hidden whatever is set here.
 struct TVSidebarLayout: Equatable {
     static let storageKey = "tvSidebarSections"
-    static let standard: [AppSection] = [.home, .discover, .live, .music, .manga, .novels, .search, .sites, .files, .history, .favorites, .downloads, .incognito, .settings]
+    static let standard: [AppSection] = [.home, .music, .manga, .novels, .search, .sites, .files, .history, .favorites, .downloads, .incognito, .settings]
     var order: [AppSection]
     var hidden: Set<AppSection>
 
@@ -5026,7 +5033,7 @@ struct TVSubscriptionPage: View {
         TVSettingsSubpage(symbol: "list.bullet.rectangle", title: current.title, subtitle: current.address) {
             TVSettingsSection(title: L10n.text("Subscription"),
                               footer: changeError ?? failure.map { L10n.text("Couldn't refresh: %@", $0) }
-                                ?? copy.map { L10n.text("Sources: %lld · Live playlists: %lld", $0.sites.count, $0.lives.count) }) {
+                                ?? copy.map { L10n.text("Sources: %lld", $0.sites.count) }) {
                 TVSettingsToggle(title: L10n.text("Use This Subscription"),
                                  isOn: Binding(get: { current.enabled }, set: { on in Task { await store.setSubscription(current, enabled: on) } }))
                     .disabled(store.importing)
@@ -5046,14 +5053,6 @@ struct TVSubscriptionPage: View {
                 // Reload this list alone, keeping the others' copies (#2198).
                 TVSettingsAction(title: L10n.text("Refresh"), busy: store.importing) { Task { await store.refreshSubscription(current) } }
                     .disabled(store.importing || !current.enabled)
-            }
-            // A live subscription's playlists open their channels from here too (#6580).
-            if let lives = copy?.lives, !lives.isEmpty {
-                TVSettingsSection(title: L10n.text("Live Playlists")) {
-                    ForEach(lives) { source in
-                        TVSettingsLink(title: source.name) { ChannelListView(source: source) }
-                    }
-                }
             }
             // Apple TV has no Arrange Subscriptions (drag) and no source chips, so the order is set here (#1184).
             if store.subscriptions.count > 1 {
@@ -5129,7 +5128,7 @@ struct TVAddSubscriptionPage: View {
         let empty = store.subscriptionAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         TVSettingsSubpage(symbol: "plus.rectangle.on.rectangle", title: L10n.text("Add Subscription")) {
             TVSettingsSection(title: L10n.text("Subscription"), footer: store.importError ?? store.notice) {
-                TVSettingsField(title: L10n.text("Subscription URL (LumaBox JSON, M3U or TXT)"), text: $store.subscriptionAddress)
+                TVSettingsField(title: L10n.text("Subscription URL (LumaBox JSON)"), text: $store.subscriptionAddress)
                 TVSettingsField(title: L10n.text("Name (optional)"), text: $store.subscriptionName)
                 TVSettingsAction(title: store.importing ? L10n.text("Importing…") : L10n.text("Add Subscription"), busy: store.importing) {
                     Task {

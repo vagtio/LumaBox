@@ -32,10 +32,10 @@ struct PhoneTabs: Equatable {
     static func slots(horizontal: UserInterfaceSizeClass?, vertical: UserInterfaceSizeClass?) -> Int {
         horizontal == .regular && vertical == .regular ? wideBarSlots : barSlots
     }
-    static let standard = PhoneTabs(bar: [.home, .discover, .live, .search], more: [.music, .manga, .novels, .sites, .files, .history, .favorites, .downloads, .incognito, .messages, .settings])
+    static let standard = PhoneTabs(bar: [.home, .search], more: [.music, .manga, .novels, .sites, .files, .history, .favorites, .downloads, .incognito, .messages, .settings])
     /// The iPad sidebar's order until the viewer arranges it. Messages is left out: only the phone lists it.
     /// RSS (#6035) is not among them: it lives on the Sources page.
-    static let sidebarStandard: [AppSection] = [.home, .discover, .live, .music, .manga, .novels, .search, .sites, .files, .history, .favorites, .downloads, .incognito, .settings]
+    static let sidebarStandard: [AppSection] = [.home, .music, .manga, .novels, .search, .sites, .files, .history, .favorites, .downloads, .incognito, .settings]
     var bar: [AppSection]
     var more: [AppSection]
     /// The editor saved a bar with fewer sections than its screen had places for, so it keeps that many (#3488):
@@ -73,9 +73,6 @@ struct PhoneTabs: Equatable {
         let trimmed = stored.split(separator: "|").first?.split(separator: ",").last.map(String.init) == AppSection.more.rawValue
         var bar: [AppSection] = [], more: [AppSection] = []
         for section in halves[0] where !bar.contains(section) && bar.count < Self.wideBarSlots { bar.append(section) }
-        // Add Discover once to an existing installation's visible tabs. Preserve their relative
-        // order; arranged(slots:) carries the last tab into More when the bar is full.
-        if !(halves[0] + halves[1]).contains(.discover) { bar.insert(.discover, at: min(1, bar.count)) }
         // Overflow, then sections a newer version added, land in More.
         for section in halves[0] + halves[1] + Self.standard.more + Self.standard.bar where !bar.contains(section) && !more.contains(section) {
             more.append(section)
@@ -109,7 +106,6 @@ extension AppSection {
         switch self {
         case .home: Brand.cyan
         case .discover: Color(red: 0.43, green: 0.48, blue: 1.0)
-        case .live: Color(red: 1.0, green: 0.45, blue: 0.32)
         case .music, .nowPlaying: Color(red: 1.0, green: 0.34, blue: 0.56)
         case .manga: Color(red: 1.0, green: 0.58, blue: 0.0)
         case .novels: Color(red: 0.20, green: 0.70, blue: 0.48)
@@ -134,7 +130,6 @@ extension AppSection {
         switch self {
         case .home: "k-play-cyan"
         case .discover: "k-compass-violet"
-        case .live: "k-radio-tower-coral"
         case .music, .nowPlaying: "k-music-pink"
         case .manga: "k-book-open-orange"
         case .novels: "k-book-green"

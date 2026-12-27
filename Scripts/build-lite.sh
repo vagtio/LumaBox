@@ -8,8 +8,11 @@ SDK="${SDK:-/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk}"
 SOURCE_APP="${SOURCE_APP:-/Applications/LumaBox.app}"
 APP="${APP:-$PWD/build/LumaBox.app}"
 JDK_HOME="${JDK_HOME:-${JAVA_HOME:-$(/usr/libexec/java_home -v 21 2>/dev/null || true)}}"
+if [ -z "$JDK_HOME" ] || [ ! -x "$JDK_HOME/bin/jlink" ]; then
+  JDK_HOME="$(ls -d "$HOME/.local/share/mise/installs/java"/21* 2>/dev/null | head -1 || true)"
+fi
 
-swift build -c release --product LumaBox --sdk "$SDK" -Xswiftc -Osize
+swift build -c release --product LumaBox --sdk "$SDK" -Xswiftc -Osize -Xlinker -dead_strip -Xlinker -no_exported_symbols
 # The CLT build stamps SDK 15.0 in LC_BUILD_VERSION; macOS 27 then runs AppKit/SwiftUI in an old
 # compatibility mode (sidebar hit-testing off by a row, NSImage symbol assertion). Stamp 27.3.
 vtool -set-build-version macos 15.0 27.3 -replace -output /tmp/LumaBox-bin .build/release/LumaBox
@@ -89,7 +92,7 @@ if [ -f "$APP/Contents/Resources/RuntimePayloads.tar.xz" ]; then
   find "$PAYLOAD/PythonHost/site-packages" -type d \( -name tests -o -name testing \) -prune -exec rm -rf {} +
   while IFS= read -r -d '' f; do
     if file "$f" | grep -q 'Mach-O'; then
-      strip -x "$f" 2>/dev/null || true
+      strip -S -x "$f" 2>/dev/null || true
       codesign --force --sign - "$f" >/dev/null 2>&1 || true
     fi
   done < <(find "$PAYLOAD/PythonHost/site-packages" -name '*.so' -type f -print0)
@@ -113,7 +116,7 @@ if [ -x "$JDK_HOME/bin/jlink" ]; then
   COMPRESS=zip-6
   if "$JDK_HOME/bin/jlink" --add-modules java.base --compress=zip-9 --output "$JRE/probe" >/dev/null 2>&1; then COMPRESS=zip-9; fi
   rm -rf "$JRE/probe"
-  "$JDK_HOME/bin/jlink" --add-modules java.base,java.datatransfer,java.xml,java.prefs,java.logging,java.management,java.security.sasl,java.naming,jdk.charsets,jdk.crypto.ec,jdk.httpserver,jdk.unsupported,jdk.zipfs \
+  "$JDK_HOME/bin/jlink" --add-modules java.base,java.xml,java.logging,java.management,jdk.charsets,jdk.crypto.ec,jdk.httpserver,jdk.unsupported \
     --compress="$COMPRESS" --no-header-files --no-man-pages --strip-debug --output "$JRE/jre" >/dev/null
   rm -rf "$APP/Contents/Resources/JavaHost/jre"
   cp -R "$JRE/jre" "$APP/Contents/Resources/JavaHost/jre"
@@ -125,7 +128,7 @@ fi
 # Strip debug symbols from the JRE's dylibs and launchers (ad-hoc signed again below).
 if [ -d "$APP/Contents/Resources/JavaHost/jre" ]; then
   while IFS= read -r -d '' f; do
-    strip -x "$f" 2>/dev/null || true
+    strip -S -x "$f" 2>/dev/null || true
     codesign --force --sign - "$f" >/dev/null 2>&1 || true
   done < <(find "$APP/Contents/Resources/JavaHost/jre" -type f \( -name '*.dylib' -o -name java -o -name keytool \) -print0)
 fi
@@ -182,6 +185,7 @@ for fn in sorted(os.listdir(root)):
             new.writestr(info.filename, old.read(info.filename))
     os.replace(temp, path)
 PY
+python3 Scripts/trim-java-host.py "$APP/Contents/Resources/JavaHost"
 
 # Fresh LumaBoxCore resource bundle (localizations) minus non-watching script assets and unused languages.
 BUNDLE_SRC=".build/release/LumaBox_LumaBoxCore.bundle"

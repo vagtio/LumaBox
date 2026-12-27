@@ -55,7 +55,6 @@ public enum SubscriptionImportCheck {
         return value
     }
     public typealias SiteProbe = @Sendable (Site) async -> SourceCheck.Outcome
-    public typealias LiveProbe = @Sendable (LiveSource) async throws -> [Channel]
 
     /// What the check knows about one item. `unchecked` is not `verified`: nothing was asked, so nothing is known.
     public enum Status: Equatable, Sendable {
@@ -85,31 +84,11 @@ public enum SubscriptionImportCheck {
         }
     }
 
-    /// One live playlist's answer: how many channels it listed, why it failed, or that it was never read.
-    public struct LiveResult: Equatable, Sendable {
-        public let source: LiveSource
-        public let channels: Int
-        public let failure: String?
-        /// Not read: offline, or the check was cancelled first. Neither verified nor failed.
-        public let unchecked: Bool
-        public var ok: Bool { status == .verified }
-        public var status: Status {
-            if unchecked { return .unchecked }
-            return failure == nil && channels > 0 ? .verified : .failed
-        }
-        public init(source: LiveSource, channels: Int = 0, failure: String? = nil, unchecked: Bool = false) {
-            self.source = source; self.channels = channels; self.failure = failure; self.unchecked = unchecked
-        }
-    }
 
     /// What the check found, in the subscription's own order.
     public struct Report: Equatable, Sendable {
         public let sites: [SiteResult]
-        public let lives: [LiveResult]
-
-        public init(sites: [SiteResult], lives: [LiveResult]) {
-            self.sites = sites; self.lives = lives
-        }
+        public init(sites: [SiteResult]) { self.sites = sites }
 
         /// Sources that answered.
         public var verifiedSites: [Site] { sites.filter { $0.status == .verified }.map(\.site) }
@@ -117,32 +96,24 @@ public enum SubscriptionImportCheck {
         public var failingSites: [Site] { sites.filter { $0.status == .failed }.map(\.site) }
         /// Sources never asked (offline, stopped, cancelled): not verified, and not failed either.
         public var uncheckedSites: [Site] { sites.filter { $0.status == .unchecked }.map(\.site) }
-        /// Live playlists that listed channels.
-        public var verifiedLives: [LiveSource] { lives.filter { $0.status == .verified }.map(\.source) }
-        /// Live playlists that threw or listed no channels.
-        public var failingLives: [LiveSource] { lives.filter { $0.status == .failed }.map(\.source) }
-        /// Live playlists never read.
-        public var uncheckedLives: [LiveSource] { lives.filter { $0.status == .unchecked }.map(\.source) }
-        public var hasFailures: Bool { !failingSites.isEmpty || !failingLives.isEmpty }
-        public var hasUnchecked: Bool { !uncheckedSites.isEmpty || !uncheckedLives.isEmpty }
+        public var hasFailures: Bool { !failingSites.isEmpty }
+        public var hasUnchecked: Bool { !uncheckedSites.isEmpty }
         /// Whether the viewer has to choose: something failed or was not checked. Only a subscription where every
         /// item was verified goes in without asking.
         public var needsReview: Bool { hasFailures || hasUnchecked }
         /// How many items Import Verified Only would bring.
-        public var verifiedCount: Int { verifiedSites.count + verifiedLives.count }
-        public var failingCount: Int { failingSites.count + failingLives.count }
-        public var uncheckedCount: Int { uncheckedSites.count + uncheckedLives.count }
+        public var verifiedCount: Int { verifiedSites.count }
+        public var failingCount: Int { failingSites.count }
+        public var uncheckedCount: Int { uncheckedSites.count }
         /// Every item, for Import All.
-        public var totalCount: Int { sites.count + lives.count }
+        public var totalCount: Int { sites.count }
 
         /// One line for a review screen: how many sources and live playlists did not answer, and how many were not
         /// checked. Not checked is said apart from verified, never folded into it.
         public var summary: String {
             var lines: [String] = []
-            if !failingSites.isEmpty || !failingLives.isEmpty {
-                if failingLives.isEmpty { lines.append(L10n.text("%lld sources not responding", failingSites.count)) }
-                else if failingSites.isEmpty { lines.append(L10n.text("%lld live playlists not responding", failingLives.count)) }
-                else { lines.append(L10n.text("%lld sources and %lld live playlists not responding", failingSites.count, failingLives.count)) }
+            if !failingSites.isEmpty {
+                lines.append(L10n.text("%lld sources not responding", failingSites.count))
             }
             if hasUnchecked { lines.append(L10n.text("%lld not checked", uncheckedCount)) }
             lines.append(L10n.text("%lld verified", verifiedCount))
@@ -161,7 +132,7 @@ public enum SubscriptionImportCheck {
     /// Check Sources runner and the answers come back in the subscription's order; live playlists are read one after
     /// another. `.skipped` answers (offline, stopped) are not failures.
     public static func inspect(_ subscription: Subscription, width: Int = SubscriptionImportCheck.defaultWidth,
-                               siteProbe: @escaping SiteProbe, liveProbe: @escaping LiveProbe) async -> Report {
+                               siteProbe: @escaping SiteProbe) async -> Report {
         let box = ResultsBox()
         await SourceCheck.run(subscription.sites, width: width, probe: siteProbe) { site, outcome in
             box.append(SiteResult(site: site, outcome: outcome))
@@ -172,28 +143,7 @@ public enum SubscriptionImportCheck {
         let order = Dictionary(subscription.sites.enumerated().map { ($0.element.id, $0.offset) },
                                uniquingKeysWith: { first, _ in first })
         let sites = box.results.sorted { (order[$0.site.id] ?? Int.max) < (order[$1.site.id] ?? Int.max) }
-        var lives: [LiveResult] = []
-        for source in subscription.lives {
-            guard !Task.isCancelled else {
-                lives.append(LiveResult(source: source, unchecked: true))
-                continue
-            }
-            do {
-                let channels = try await liveProbe(source)
-                lives.append(LiveResult(source: source, channels: channels.count,
-                                        failure: channels.isEmpty ? L10n.text("No channels found") : nil))
-            } catch {
-                // Cancelled or offline says nothing about the playlist, as for a source (`SourceCheck.outcome(for:)`).
-                let unasked: Bool = if case .skipped = SourceCheck.outcome(for: error) { true } else { false }
-                if Task.isCancelled || unasked {
-                    lives.append(LiveResult(source: source, unchecked: true))
-                } else {
-                    lives.append(LiveResult(source: source, channels: 0,
-                                            failure: (error as? LocalizedError)?.errorDescription ?? error.localizedDescription))
-                }
-            }
-        }
-        return Report(sites: sites, lives: lives)
+        return Report(sites: sites)
     }
 
     /// The subscription with only the items the check verified (sources that answered, live playlists with
@@ -203,11 +153,9 @@ public enum SubscriptionImportCheck {
     public static func filtered(_ subscription: Subscription, report: Report) -> Subscription {
         let keepSites = Set(report.verifiedSites.map(\.id))
         let sites = subscription.sites.filter { keepSites.contains($0.id) }
-        // Two live entries can share a name and URL but use different credentials.
-        let lives = zip(subscription.lives, report.lives).compactMap { $1.ok ? $0 : nil }
-        guard sites.count != subscription.sites.count || lives.count != subscription.lives.count else { return subscription }
+        guard sites.count != subscription.sites.count else { return subscription }
         return Subscription(origin: subscription.origin, importedAt: subscription.importedAt,
-                            sites: sites, lives: lives, raw: subscription.raw)
+                            sites: sites, raw: subscription.raw)
     }
 
     /// Whether Import Verified Only has anything to import. When it is false the review offers Import All and Cancel.
@@ -293,10 +241,6 @@ public enum SubscriptionImportCheck {
         }
     }
 
-    /// Reads one live playlist; its channels are the answer.
-    public static func liveProbe() -> LiveProbe {
-        return { source in try await HTTPClient().playlist(source).channels }
-    }
 
     /// Collects site answers from the MainActor report closure; the lock keeps Swift 6's concurrency checker happy.
     private final class ResultsBox: @unchecked Sendable {

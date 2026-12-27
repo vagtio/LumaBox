@@ -1,6 +1,6 @@
 import Foundation
 
-public struct Category: Identifiable, Sendable {
+public struct Category: Identifiable, Codable, Sendable {
     public let id: String
     public let name: String
     /// The source's filters for this category (LumaBox `filters`), such as 类型, 地区 or 年份, in its order.
@@ -24,8 +24,8 @@ extension Category {
 
 /// One of a category's filters: a group of values (LumaBox `{key, name, init, value: [{n, v}]}`) of which the chosen one
 /// goes to the source's category request in `extend`, under `key`.
-public struct CategoryFilter: Identifiable, Hashable, Sendable {
-    public struct Option: Hashable, Sendable {
+public struct CategoryFilter: Identifiable, Hashable, Codable, Sendable {
+    public struct Option: Hashable, Codable, Sendable {
         public let name: String
         public let value: String
         public init(name: String, value: String) { self.name = name; self.value = value }
@@ -469,10 +469,6 @@ public struct CatalogClient: Sendable {
         }
         try await EmbeddedJarHost.shared.warm(site: site, jarURL: plugin, http: http, configurationOrigin: origin)
     }
-
-    /// A feed script's answer (`FeedScript`), from the runtime a video source's would come from. It isn't one of the
-    /// viewer's video sources, so nothing is recorded about its health.
-    func scriptAnswer(_ params: [String: String]) async throws -> [String: JSONValue] { try await perform(params) }
 
     /// A Python or JavaScript source reads drive sign-ins through `ENV`, and gets only those its subscription was
     /// allowed (`DriveAccess`). When it read one the viewer hasn't answered for, the viewer is asked; once allowed,

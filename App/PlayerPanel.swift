@@ -31,7 +31,6 @@ enum PlayerPanelAction {
     case episodes, sources, danmakuList, danmakuSettings, subtitleSettings, skipTimes
     case sync(SyncKind?)
     case addSubtitleFile(ExternalSubtitles.Slot), addSubtitleAddress(ExternalSubtitles.Slot), searchSubtitles(ExternalSubtitles.Slot)
-    case tvSignIn(CloudDriveQRLogin.Drive)
 }
 
 /// The player's settings in one panel (12-18): the controls keep only what is touched while watching, and everything
@@ -193,17 +192,7 @@ struct PlayerPanel: View {
         PlayerPanelTile(symbol: "info.circle", tint: .blue, title: L10n.text("Video Info"), toggle: showsPlaybackInfo) {
             withAnimation(.smooth(duration: 0.25)) { showsPlaybackInfo.toggle() }
         }
-        if session.isLive {
-            // A live room the stream dropped out of asks its platform for a fresh address (`refreshLive`).
-            PlayerPanelTile(symbol: "arrow.clockwise", tint: .green, title: L10n.text("Refresh")) { session.refreshLive() }
-                .disabled(session.loading)
-                .accessibilityIdentifier("player.liveRefresh")
-            let on = store.isFavorite(channel)
-            PlayerPanelTile(symbol: on ? "heart.fill" : "heart", tint: .pink, title: L10n.text("Like"), toggle: on) {
-                store.toggleFavorite(channel)
-            }
-            .accessibilityIdentifier("player.favoriteOption")
-        } else if !inline, let context = channel.historyContext {
+        if !inline, let context = channel.historyContext {
             // The title's own Like (#6428), as the history row saves it.
             let item = context.favoriteItem()
             let on = store.favorites.contains(item)
@@ -249,7 +238,6 @@ struct PlayerPanel: View {
 
     private var sourceOffered: Bool {
         PlayerSourcesSheet.offered(for: channel, in: store) || session.lines.count > 1 || PlayerQualityItems.offered(channel, session)
-            || (session.playsDriveCopy && DriveTVSignIn.offered(for: channel) != nil)
     }
 
     private var lineValue: String? {
@@ -325,13 +313,6 @@ struct PlayerPanel: View {
             if PlayerQualityItems.offered(channel, session) {
                 PlayerQualityItems(channel: channel, session: session, list: true)
             }
-            // A Quark or UC file playing as the drive's compressed copy: its TV sign-in plays the original.
-            if session.playsDriveCopy, let drive = DriveTVSignIn.offered(for: channel) {
-                Section(L10n.text("Playing a compressed copy")) {
-                    Button { perform(.tvSignIn(drive)) } label: { Label(L10n.text("Play Original Quality…"), menuIcon: "tv") }
-                        .accessibilityIdentifier("player.tvSignIn")
-                }
-            }
         }
     }
 
@@ -360,7 +341,6 @@ struct PlayerPanel: View {
                                  addAddress: { perform(.addSubtitleAddress(.secondary)) },
                                  searchOnline: { perform(.searchSubtitles(.secondary)) })
             // A drive's transcoded copy has none of the file's subtitles: said why (#1343).
-            if session.playsDriveCopy { Section { Text(L10n.text(ExternalSubtitles.driveCopyNote)) } }
         }
     }
 

@@ -66,7 +66,6 @@ import LumaBoxCore
             "subscriptions": .num(store.subscriptions.count),
             "subscriptions_on": .num(store.subscriptions.filter(\.enabled).count),
             "sources": .num(config.map { config in config.sites.filter { !store.hiddenSources.contains($0, origin: config.origin) }.count } ?? 0),
-            "live_sources": .num(store.liveSources.count),
             "busy": store.importing ? .bool(true) : nil,
         ])
     }

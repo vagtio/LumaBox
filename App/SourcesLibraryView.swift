@@ -68,38 +68,15 @@ struct SourcesLibraryView: View {
     /// A switch's size, measured once on the page: the room each subscription card keeps for its own.
     @State private var switchSize = SubscriptionSwitchSizeKey.defaultValue
     #endif
-    @State private var accounts = CloudDriveAccounts()
-    @State private var platformAccounts: [LibraryAccount] = []
-    @State private var signingIn: CloudProvider?
-    @State private var signingOut: CloudProvider?
-    /// A drive's TV sign-in being shown, or signed out of (Original Quality, under the drives).
-    @State private var tvSignIn: CloudDriveQRLogin.Drive?
-    @State private var tvSigningOut: QuarkTV.Service?
-    @State private var tvRevision = 0
-    /// AList, WebDAV and media servers, browsed from their tiles beside the drives.
-    @State private var servers: [AListServer] = []
-    /// The server being added (a blank one) or edited.
-    @State private var editingServer: AListServer?
-    @State private var removingServer: AListServer?
     /// The music extensions, read again with the page (their library isn't observed) for the Music section's row.
     @State private var musicExtensions: [MusicExtension] = []
     #if !os(tvOS)
-    /// Folders on this device (#2755), the one being removed, and what the system's picker is choosing: a folder to
-    /// add, or a file to play.
-    @State private var localFolders: [LocalFolder] = []
-    @State private var removingFolder: LocalFolder?
-    @State private var picks = false
-    @State private var picksFolder = true
-    @State private var localError: String?
     /// A source's name being looked for (#3668): the page then lists the sources that match, from every subscription.
     @State private var sourceQuery = ""
     #endif
     @State private var adding = false
     @State private var hidingSources = false
     @State private var arrangingOrder = false
-    /// Signed-out drives take room on the page without ever holding anything (#4010).
-    @StoredSetting(Self.hideSignedOutKey) private var hidesSignedOut = false
-    static let hideSignedOutKey = "cloud.hideSignedOut"
     @State private var removing: SubscriptionEntry?
     #if !os(tvOS)
     /// The subscriptions chosen while the section is selecting, to turn on, off or remove together (#6827, #7048); nil
@@ -165,8 +142,8 @@ struct SourcesLibraryView: View {
         ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: LibraryMetrics.sectionSpacing) {
-                LibraryHero(sourceCount: sites.count, subscriptionCount: store.subscriptions.count, liveCount: 0,
-                            drivesConnected: CloudProvider.shown(store).filter { $0.isSignedIn(accounts) }.count,
+                LibraryHero(sourceCount: sites.count, subscriptionCount: store.subscriptions.count,
+                            drivesConnected: 0,
                             sites: sites,
                             importing: store.importing,
                             browse: { open { SitesView() } }, add: openAdd,
@@ -236,9 +213,7 @@ struct SourcesLibraryView: View {
     @ViewBuilder private func sections(groups: [SourceGroup], collections: [SourceGroup], sites: [Site]) -> some View {
         if filters.count > 2 { filterChips }
         if shows(.subscriptions) || filter == .off { subscriptionSection(groups: groups, collections: collections) }
-        if shows(.drives) { driveSection }
-        if shows(.accounts), !platformAccounts.isEmpty { accountSection }
-        if shows(.live), hasLive { liveSection }
+
         if shows(.music), showsMusic { musicSection }
         if shows(.manga), hasManga { mangaSection }
         if shows(.novels), hasNovels { novelSection }
@@ -288,26 +263,6 @@ struct SourcesLibraryView: View {
                 SourceOrderEditor(sites: store.orderedSites(config), automatic: store.automaticSites(config))
             }
         }
-        .cloudSignIn($signingIn, done: reload)
-        .driveTVSignIn($tvSignIn) { tvRevision += 1 }
-        .filesModal(item: $editingServer) { AListServerForm(server: $0, saved: reload) }
-        #if !os(tvOS)
-        // The system's picker, in place: the folder or file is read where it is, never copied.
-        .fileImporter(isPresented: $picks, allowedContentTypes: picksFolder ? [.folder] : [.audiovisualContent, .data]) { result in
-            switch result {
-            // By what was picked, not what was asked for: this page can start afresh under the picker, and a file taken
-            // for a folder was kept as one that never opened.
-            case .success(let url) where LocalFolders.isFolder(url):
-                do { try LocalFolders.add(url); localError = nil } catch {
-                    Diagnostics.shared.failure("files", "add local folder", error)
-                    localError = error.localizedDescription
-                }
-                reload()
-            case .success(let url): store.playLocalFile(url)
-            case .failure(let failure): localError = failure.localizedDescription
-            }
-        }
-        #endif
         .alert(L10n.text("Remove “%@”", removing?.title ?? ""),
                isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                presenting: removing) { entry in
@@ -370,10 +325,6 @@ struct SourcesLibraryView: View {
                 open { SitesView() }
             }
             // `-qaOpenDrive quark` opens a signed-in drive's files, as its tile does.
-            if let key = defaults.string(forKey: "qaOpenDrive"), let drive = CloudFiles.drive(key: key) {
-                try? await Task.sleep(for: .seconds(1))
-                pushed = Route { AnyView(CloudFolderView(drive: drive, folder: drive.root, name: drive.name)) }
-            }
             guard defaults.bool(forKey: "qaAddSource") || defaults.bool(forKey: "qaAddSubscription") else { return }
             try? await Task.sleep(for: .seconds(1))
             openAdd()
@@ -454,10 +405,8 @@ struct SourcesLibraryView: View {
                 RefreshFailuresNotice()
                 let groups = store.sourceGroups(includeHidden: false)
                 subscriptionSection(groups: groups, collections: libraryCollections(groups))
-            case .drives: driveSection
-            case .local: localSection
-            case .accounts: accountSection
-            case .live: liveSection
+
+
             case .music: musicSection
             case .manga: mangaSection
             case .novels: novelSection
@@ -514,9 +463,8 @@ struct SourcesLibraryView: View {
         var pages: [SourcesPage] = [.subscriptions]
         // The subscriptions the viewer switched off, gathered to turn back on (#6443).
         if store.subscriptions.contains(where: { !$0.enabled }) { pages.append(.off) }
-        pages += [.drives, .local]
-        if !platformAccounts.isEmpty { pages.append(.accounts) }
-        if hasLive { pages.append(.live) }
+
+
         if showsMusic { pages.append(.music) }
         if hasManga { pages.append(.manga) }
         if hasNovels { pages.append(.novels) }
@@ -662,22 +610,14 @@ struct SourcesLibraryView: View {
     private func summary(_ page: SourcesPage) -> String? {
         func count(_ value: Int) -> String? { value > 0 ? value.formatted() : nil }
         switch page {
-        case .drives:
-            let connected = CloudProvider.shown(store).filter { $0.isSignedIn(accounts) }.count
-            return connected > 0 ? L10n.text("%lld connected", connected) : nil
-        case .accounts:
-            let signedIn = platformAccounts.filter(\.signedIn).count
-            return signedIn > 0 ? L10n.text("%lld signed in", signedIn) : nil
-        case .live:
-            return nil
         case .music:
             let _ = store.sourceKindsRevision
             return count((CloudMusic.current?.channels.count ?? 0) + store.lxSources.count + musicExtensions.count
                          + MusicSpiders.shared.all.count + MusicOwnModel.shared.servers.count)
         case .manga: return count(MangaStore.shared.repositories.isEmpty ? MangaStore.shared.sources.count : MangaStore.shared.repositories.count)
         case .novels: return count(NovelStore.shared.lists.count)
-        case .rss: return count(FeedStore.shared.feeds.count)
-        case .subscriptions, .off, .local, .manage: return nil
+        case .rss: return nil
+        case .subscriptions, .off, .manage: return nil
         }
     }
     #endif
@@ -686,11 +626,10 @@ struct SourcesLibraryView: View {
 
     /// The kinds this library has, in the chips' order; a kind with nothing in it has no chip.
     private var filters: [LibraryFilter] {
-        var kinds: [LibraryFilter] = [.all, .subscriptions, .drives]
+        var kinds: [LibraryFilter] = [.all, .subscriptions]
         // A chip for the subscriptions the viewer switched off, so they can be gathered and turned back on (#6443).
         if store.subscriptions.contains(where: { !$0.enabled }) { kinds.append(.off) }
-        if !platformAccounts.isEmpty { kinds.append(.accounts) }
-        if hasLive { kinds.append(.live) }
+
         if showsMusic { kinds.append(.music) }
         if hasManga { kinds.append(.manga) }
         if hasNovels { kinds.append(.novels) }
@@ -699,7 +638,6 @@ struct SourcesLibraryView: View {
     }
     /// Music's sources show while Music does, or while LX Music sources are added (they came with a subscription).
     private var showsMusic: Bool { false }
-    private var hasLive: Bool { false }
     /// A comic source added by address or file has no source list behind it (#8342): the section, its page
     /// and its chip keyed on lists alone, so Comic Sources vanished once one such source was installed.
     private var hasManga: Bool { false }
@@ -750,7 +688,7 @@ struct SourcesLibraryView: View {
         if store.subscriptions.isEmpty && collections.isEmpty {
             LibraryEmptyCard(symbol: "k-rss-indigo",
                              title: L10n.text("No Subscriptions Yet"),
-                             message: L10n.text("Paste the address of a LumaBox subscription or an M3U playlist, or pick a file."),
+                             message: L10n.text("Paste the address of a LumaBox subscription, or pick a file."),
                              action: L10n.text("Add a Source"), perform: openAdd)
         } else {
             // Selecting lists subscriptions alone: the cards the app makes itself aren't ones to turn off or remove.
@@ -794,7 +732,7 @@ struct SourcesLibraryView: View {
     private func subscriptionsKind(_ item: SubscriptionsItem) -> Int {
         guard case .subscription(let entry) = item else { return 0 }
         let copy = store.documents[entry.address]
-        let counts = copy.map { !$0.sites.isEmpty || !$0.lives.isEmpty } ?? false
+        let counts = copy.map { !$0.sites.isEmpty } ?? false
         let problem = store.subscriptionErrors[entry.address] != nil || !entry.enabled
         return 1 + (counts ? 1 : 0) + (problem ? 2 : 0) + (copy == nil ? 4 : 0)
     }
@@ -980,278 +918,8 @@ struct SourcesLibraryView: View {
         #endif
     }
 
-    // MARK: Cloud drives and accounts
 
-    private var driveSection: some View {
-        let providers = CloudProvider.shown(store)
-        let connected = providers.filter { $0.isSignedIn(accounts) }.count
-        // With the switch on, only the signed-in drives stay; when none is, all of them do, so there is
-        // still a drive to sign in to (#4010).
-        let shownDrives = hidesSignedOut && connected > 0 ? providers.filter { $0.isSignedIn(accounts) } : providers
-        return LibrarySection(id: "drives", title: L10n.text("Cloud Drives"), count: connected,
-                              countLabel: L10n.text("%lld connected", connected),
-                              footer: LibraryNote.drives(store.extrasUnlocked)) {
-            LibraryGrid(minimum: LibraryMetrics.tileMin) {
-                ForEach(shownDrives) { provider in
-                    let signedIn = provider.isSignedIn(accounts)
-                    Group {
-                        // A signed-in drive opens its files.
-                        if signedIn {
-                            let drive = provider.filesDrive
-                            RouteLink { CloudFolderView(drive: drive, folder: drive.root, name: drive.name) } label: {
-                                DriveTile(provider: provider, signedIn: true)
-                            }
-                        } else {
-                            Button { if signedIn { signingOut = provider } else { signingIn = provider } } label: {
-                                DriveTile(provider: provider, signedIn: signedIn)
-                            }
-                        }
-                    }
-                    .tileButton()
-                    .contextMenu {
-                        if signedIn {
-                            Button { signingIn = provider } label: { Label(L10n.text("Sign In Again"), menuIcon: "arrow.clockwise") }
-                            Button(role: .destructive) { signOut(provider) } label: {
-                                Label(L10n.text("Sign Out"), menuIcon: "rectangle.portrait.and.arrow.right")
-                            }
-                        } else {
-                            Button { signingIn = provider } label: { Label(L10n.text("Sign In"), menuIcon: "person.crop.circle.badge.plus") }
-                        }
-                        if signedIn, let service = QuarkTV.Service(rawValue: provider.rawValue), !QuarkTV.isSignedIn(service) {
-                            Button { tvSignIn = DriveTVSignIn.drive(service) } label: {
-                                Label(DriveTVSignIn.title(DriveTVSignIn.drive(service)), menuIcon: "tv")
-                            }
-                        }
-                    }
-                    .accessibilityIdentifier("sources.drive." + provider.rawValue)
-                    // On the tile, so the iPhone's and iPad's popover points at it, not at the section.
-                    .confirmationDialog(L10n.text("Sign Out of %@", provider.name),
-                                        isPresented: Binding(get: { signingOut == provider }, set: { if !$0 { signingOut = nil } }),
-                                        titleVisibility: .visible) {
-                        Button(L10n.text("Sign Out"), role: .destructive) { signOut(provider) }
-                        Button(L10n.text("Sign In Again")) { signingIn = provider }
-                        Button(L10n.text("Cancel"), role: .cancel) {}
-                    }
-                }
-                ForEach(servers) { server in
-                    let drive = CloudFilesDrive.alist(server)
-                    RouteLink { CloudFolderView(drive: drive, folder: server.root, name: server.name) } label: {
-                        ConnectTile(title: server.name, status: URL(string: server.address)?.host ?? server.address, connected: false, tint: drive.tint) {
-                            GlyphTile(symbol: "k-server-teal", tint: drive.tint, size: LibraryMetrics.tileIcon)
-                        }
-                    }
-                    .tileButton()
-                    .contextMenu {
-                        Button(L10n.text("Edit Server"), menuIcon: "pencil") { editingServer = server }
-                        Button(L10n.text("Remove Server"), menuIcon: "trash", role: .destructive) { removingServer = server }
-                    }
-                    .accessibilityIdentifier("sources.server." + server.name)
-                    // On the tile, as Sign Out is: hung on the whole page, the iPad's popover pointed at the
-                    // page's edge and the buttons were cut off (#7236).
-                    .confirmationDialog(L10n.text("Remove %@ from Cloud Files?", server.name),
-                                        isPresented: Binding(get: { removingServer == server },
-                                                             set: { if !$0 { removingServer = nil } }),
-                                        titleVisibility: .visible) {
-                        Button(L10n.text("Remove Server"), role: .destructive) { try? AListServers.remove(server.id); reload() }
-                        Button(L10n.text("Cancel"), role: .cancel) {}
-                    }
-                }
-                Button { editingServer = AListServer(name: "", address: "") } label: {
-                    ConnectTile(title: L10n.text("Add Server"), status: "", connected: false, tint: .secondary) {
-                        GlyphTile(symbol: "k-plus-square-gray", tint: .primary, size: LibraryMetrics.tileIcon)
-                    }
-                }
-                .tileButton()
-                .accessibilityIdentifier("sources.addServer")
-            }
-            driveTVTiles
-            #if !os(tvOS)
-            // The switch is offered when there is something to hide and something to keep (#4010).
-            if connected > 0, connected < providers.count {
-                Toggle(isOn: $hidesSignedOut) {
-                    Text(L10n.text("Hide Signed-Out Drives")).font(LibraryFont.footnote)
-                }
-                .toggleStyle(.switch).settingsSwitch()
-                .padding(.top, 2)
-                .accessibilityIdentifier("sources.hideSignedOut")
-            }
-            #endif
-        }
-    }
-
-    /// Original Quality: the TV sign-ins of Quark and UC (#7288), which play originals that the web refuses free accounts.
-    /// Under the drives once one of them is signed in, as tiles like theirs.
-    @ViewBuilder private var driveTVTiles: some View {
-        let _ = tvRevision
-        let shown = DriveTVSignIn.shown(accounts)
-        if !shown.isEmpty {
-            VStack(alignment: .leading, spacing: Layout.headerSpacing) {
-                Text(L10n.text("Original Quality")).font(LibraryFont.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                    .padding(.horizontal, 4)
-                    .accessibilityAddTraits(.isHeader)
-                LibraryGrid(minimum: LibraryMetrics.tileMin) {
-                    ForEach(shown, id: \.self) { service in
-                        let on = QuarkTV.isSignedIn(service)
-                        Button { if on { tvSigningOut = service } else { tvSignIn = DriveTVSignIn.drive(service) } } label: {
-                            ConnectTile(title: DriveTVSignIn.row(service), status: L10n.text(on ? "Signed In" : "Sign In"), connected: on, tint: .orange) {
-                                GlyphTile(symbol: "k-tv-star-orange", tint: .orange, size: LibraryMetrics.tileIcon)
-                            }
-                        }
-                        .tileButton()
-                        .contextMenu {
-                            if on {
-                                Button(role: .destructive) { tvSigningOut = service } label: {
-                                    Label(L10n.text("Sign Out"), menuIcon: "rectangle.portrait.and.arrow.right")
-                                }
-                            } else {
-                                Button { tvSignIn = DriveTVSignIn.drive(service) } label: { Label(L10n.text("Sign In"), menuIcon: "person.crop.circle.badge.plus") }
-                            }
-                        }
-                        .accessibilityIdentifier("sources.driveTV." + service.rawValue)
-                        .confirmationDialog(L10n.text("Sign Out of %@", DriveTVSignIn.row(service)),
-                                            isPresented: Binding(get: { tvSigningOut == service }, set: { if !$0 { tvSigningOut = nil } }),
-                                            titleVisibility: .visible) {
-                            Button(L10n.text("Sign Out"), role: .destructive) { try? QuarkTV.signOut(service); tvRevision += 1 }
-                            Button(L10n.text("Cancel"), role: .cancel) {}
-                        }
-                    }
-                }
-                Text(L10n.text(DriveTVSignIn.footer)).font(LibraryFont.footnote).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
-            }
-            .padding(.top, 6)
-        }
-    }
-
-    #if !os(tvOS)
-    /// Folders on this device (#2755): picked in the Files app or Finder and kept by bookmark, and on iPhone and iPad the
-    /// app's own folder in Files. Their files play where they are, as a WebDAV share's do. Apple TV has no files to pick.
-    private var localSection: some View {
-        LibrarySection(id: "local", title: L10n.text("Local Files"), footer: localError ?? Self.localFooter) {
-            LibraryGrid(minimum: LibraryMetrics.tileMin) {
-                ForEach(localFolders) { folder in
-                    let drive = CloudFilesDrive.local(folder)
-                    RouteLink { CloudFolderView(drive: drive, folder: drive.root, name: folder.name) } label: {
-                        ConnectTile(title: folder.name, status: Self.place(of: folder), connected: false, tint: drive.tint) {
-                            GlyphTile(symbol: folder.bookmark == nil ? "k-smartphone-blue" : "k-folder-blue", tint: drive.tint, size: LibraryMetrics.tileIcon)
-                        }
-                    }
-                    .tileButton()
-                    .contextMenu {
-                        if folder.bookmark != nil {
-                            Button(L10n.text("Remove Folder"), menuIcon: "trash", role: .destructive) { removingFolder = folder }
-                        }
-                    }
-                    .accessibilityIdentifier("sources.local." + folder.name)
-                    .confirmationDialog(L10n.text("Remove %@ from Cloud Files?", folder.name),
-                                        isPresented: Binding(get: { removingFolder == folder },
-                                                             set: { if !$0 { removingFolder = nil } }),
-                                        titleVisibility: .visible) {
-                        Button(L10n.text("Remove Folder"), role: .destructive) {
-                            do { try LocalFolders.remove(folder.id); localError = nil } catch { localError = error.localizedDescription }
-                            reload()
-                        }
-                        Button(L10n.text("Cancel"), role: .cancel) {}
-                    } message: {
-                        Text(L10n.text("Its files stay where they are."))
-                    }
-                }
-                Button { picksFolder = true; picks = true } label: {
-                    ConnectTile(title: L10n.text("Add Folder"), status: "", connected: false, tint: .secondary) {
-                        GlyphTile(symbol: "k-plus-square-gray", tint: .primary, size: LibraryMetrics.tileIcon)
-                    }
-                }
-                .tileButton()
-                .accessibilityIdentifier("sources.addFolder")
-                Button { picksFolder = false; picks = true } label: {
-                    ConnectTile(title: L10n.text("Play a File"), status: "", connected: false, tint: .secondary) {
-                        GlyphTile(symbol: "k-play-cyan", tint: .cyan, size: LibraryMetrics.tileIcon)
-                    }
-                }
-                .tileButton()
-                .accessibilityIdentifier("sources.playFile")
-                PhotosVideoTile(failure: $localError)
-            }
-        }
-    }
-
-    private static var localFooter: String {
-        #if os(iOS)
-        L10n.text("Add a folder from the Files app: on this device, a USB drive, a file server or iCloud Drive. Videos put in Files › %@ show under On This Device. Nothing is copied: videos play where they are.", appFolder)
-        #else
-        L10n.text("Add a folder on this Mac or a drive attached to it. Nothing is copied: videos play where they are.")
-        #endif
-    }
-
-    /// Where a folder is, under its name.
-    private static func place(of folder: LocalFolder) -> String {
-        #if os(iOS)
-        // The tile has room for Files' place alone; the footer gives the whole path.
-        if folder.bookmark == nil { return device }
-        // A sandbox path means nothing to the viewer; iCloud Drive's does have a name.
-        return folder.path.contains("/Mobile Documents/") ? L10n.text("iCloud Drive") : ""
-        #else
-        return (folder.path as NSString).abbreviatingWithTildeInPath
-        #endif
-    }
-
-    #if os(iOS)
-    /// The app's folder as Files names it: On My iPhone › LumaBox.
-    private static var appFolder: String {
-        let app = Bundle.main.localizedInfoDictionary?["CFBundleDisplayName"] as? String
-            ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "LumaBox"
-        return device + " › " + app
-    }
-
-    private static var device: String {
-        UIDevice.current.userInterfaceIdiom == .pad ? L10n.text("On My iPad") : L10n.text("On My iPhone")
-    }
-    #endif
-    #endif
-
-    private var accountSection: some View {
-        LibrarySection(id: "accounts", title: L10n.text("Accounts"), count: platformAccounts.filter(\.signedIn).count,
-                       countLabel: L10n.text("%lld signed in", platformAccounts.filter(\.signedIn).count),
-                       footer: L10n.text("Sign in to the platforms whose videos and live rooms you watch, for your follows and higher quality.")) {
-            LibraryGrid(minimum: LibraryMetrics.tileMin) {
-                ForEach(platformAccounts) { account in
-                    RouteLink { account.page } label: { AccountTile(account: account) }
-                        .tileButton()
-                        .accessibilityIdentifier("sources.account." + account.id)
-                }
-            }
-        }
-    }
-
-    // MARK: Live TV, music, manga and novels
-
-    private var liveSection: some View {
-        let hidden = store.allLiveSources.filter(store.hiddenLiveSources.contains).count
-        let platforms = store.livePluginPlatforms.count
-        return LibrarySection(id: "live", title: L10n.text("Live TV"), count: store.allLiveSources.count,
-                              footer: store.extrasUnlocked ? L10n.text("Live platforms added as AngelLive plugins show in Live TV.") : nil) {
-            LibraryGrid(minimum: LibraryMetrics.rowMin) {
-                if store.extrasUnlocked || !store.livePlugins.isEmpty {
-                    RouteLink { LivePluginsView() } label: {
-                        LibraryRow(symbol: "k-radio-tower-red", tint: .red, title: L10n.text("Live Plugins"),
-                                   value: platforms == 0 ? L10n.text("Add AngelLive plugins") : L10n.text("%lld platforms", platforms))
-                    }
-                    .tileButton()
-                    .accessibilityIdentifier("sources.livePlugins")
-                }
-                ForEach(store.livePlugins.map(SubscriptionExtra.livePlugin)) { extraRow($0) }
-                if !store.allLiveSources.isEmpty {
-                    RouteLink { LiveSourcesEditor(presented: false) } label: {
-                        LibraryRow(symbol: "k-monitor-rose", tint: Brand.rose, title: L10n.text("Hide or Show Live TV"),
-                                   value: hidden > 0 ? L10n.text("%lld hidden", hidden) : L10n.text("%lld live playlists", store.allLiveSources.count))
-                    }
-                    .tileButton()
-                    .accessibilityIdentifier("sources.hiddenLive")
-                }
-            }
-        }
-    }
-
+    // MARK: Music, manga and novels
     /// Where Music's songs come from (they were in Music Settings): one page per kind. The kinds are the single
     /// entry point here; their contents belong on those pages, not spelled out again on this top-level section.
     /// In particular, listing every LX source here made this section grow one row per source added, so with many
@@ -1325,19 +993,7 @@ struct SourcesLibraryView: View {
 
     /// RSS lives here rather than as a section of its own: one row opens the RSS page (feeds, articles, Add, OPML),
     /// with the unread count. The feeds themselves stay on that page, so an OPML directory doesn't grow this one.
-    private var rssSection: some View {
-        let feeds = FeedStore.shared
-        return LibrarySection(id: "rss", title: L10n.text("RSS"), count: feeds.feeds.count) {
-            LibraryGrid(minimum: LibraryMetrics.rowMin) {
-                RouteLink { FeedView() } label: {
-                    LibraryRow(symbol: "k-rss-orange", tint: .orange, title: L10n.text("All Feeds"),
-                               value: feeds.unreadCount > 0 ? L10n.text("%lld unread", feeds.unreadCount) : nil)
-                }
-                .tileButton()
-                .accessibilityIdentifier("sources.rss")
-            }
-        }
-    }
+    private var rssSection: some View { EmptyView() }
 
     /// A live plugin, LX Music source, or comic or book source list: its page, and in its menu on or off (music) and Remove.
     private func extraRow(_ extra: SubscriptionExtra) -> some View {
@@ -1506,19 +1162,12 @@ struct SourcesLibraryView: View {
 
     private func reload() {
         subscriptionUses = SubscriptionUse.latest(history: store.playbackHistory.entries)
-        accounts = (try? CloudDriveAccounts.load()) ?? CloudDriveAccounts()
-        platformAccounts = LibraryAccount.all(store)
-        servers = AListServers.load()
+
+
+
         musicExtensions = MusicExtensionLibrary.shared.extensions
-        #if !os(tvOS)
-        localFolders = LocalFolders.folders()
-        #endif
     }
 
-    private func signOut(_ provider: CloudProvider) {
-        CloudProvider.signOut(provider)
-        reload()
-    }
 
     #if DEBUG
     private func qaSourceGroup(_ spec: String) async {
@@ -1602,16 +1251,14 @@ struct EncryptedDNSView: View {
 
 /// The kinds the library's chips choose between.
 enum LibraryFilter: String, CaseIterable, Identifiable {
-    case all, subscriptions, drives, accounts, live, music, manga, novels, rss, off
+    case all, subscriptions, music, manga, novels, rss, off
     var id: String { rawValue }
     var title: String {
         switch self {
         case .all: L10n.text("All")
         case .subscriptions: L10n.text("Subscriptions")
         case .off: L10n.text("Turned Off")
-        case .drives: L10n.text("Cloud Drives")
-        case .accounts: L10n.text("Accounts")
-        case .live: L10n.text("Live TV")
+
         case .music: L10n.text("Music")
         case .manga: L10n.text("Manga")
         case .novels: L10n.text("Novels")
@@ -1623,9 +1270,7 @@ enum LibraryFilter: String, CaseIterable, Identifiable {
         case .all: "square.grid.2x2"
         case .subscriptions: "list.bullet.rectangle"
         case .off: "pause.circle"
-        case .drives: "externaldrive"
-        case .accounts: "person.crop.circle"
-        case .live: "dot.radiowaves.left.and.right"
+
         case .music: "music.note"
         case .manga: "book"
         case .novels: "text.book.closed"
@@ -1638,9 +1283,7 @@ enum LibraryFilter: String, CaseIterable, Identifiable {
         case .all: "l-grid"
         case .subscriptions: "l-rss"
         case .off: "l-rss"
-        case .drives: "l-cloud"
-        case .accounts: "l-user-round"
-        case .live: "l-radio-tower"
+
         case .music: "l-music"
         case .manga: "l-book-open"
         case .novels: "l-book"
@@ -1649,67 +1292,8 @@ enum LibraryFilter: String, CaseIterable, Identifiable {
     }
 }
 
-enum LibraryNote {
-    static func drives(_ extras: Bool) -> String {
-        #if os(tvOS)
-        extras ? L10n.text("Sign in by scanning a code with the drive's phone app. LumaBox keeps the sign-in on this device and supplies it to the plugins you run.")
-            : L10n.text("Sign in by scanning a code with the drive's phone app. LumaBox keeps the sign-in on this device.")
-        #else
-        extras ? L10n.text("Sign in on the drive's own page, or scan a code with the drive's app on another phone. LumaBox keeps the sign-in on this device and supplies it to the plugins you run.")
-            : L10n.text("Sign in on the drive's own page, or scan a code with the drive's app on another phone. LumaBox keeps the sign-in on this device.")
-        #endif
-    }
-}
 
-/// A platform account a source signs in with: Bilibili, Douyin, or a recommended source's own sign-in.
-struct LibraryAccount: Identifiable {
-    enum Kind { case bilibili, douyin, source(SourceSignIn) }
-    let kind: Kind
-    let title: String
-    let summary: String
-    let signedIn: Bool
-    var id: String {
-        switch kind {
-        case .bilibili: "bilibili"
-        case .douyin: "douyin"
-        case .source(let signIn): "source." + signIn.id
-        }
-    }
-    @MainActor static func all(_ store: Store) -> [LibraryAccount] {
-        guard store.extrasUnlocked else { return [] }
-        let bilibili = BilibiliAccount.load(), douyin = DouyinAccount.load()
-        return [LibraryAccount(kind: .bilibili, title: L10n.text("Bilibili"), summary: bilibili.summary, signedIn: bilibili.signedIn),
-                LibraryAccount(kind: .douyin, title: L10n.text("Douyin"), summary: douyin.summary, signedIn: douyin.signedIn)]
-            + SourceSignIn.all.map { signIn in
-                let account = SourceAccount.load(signIn.id)
-                return LibraryAccount(kind: .source(signIn), title: signIn.name, summary: account.summary, signedIn: account.signedIn)
-            }
-    }
-    @MainActor @ViewBuilder var page: some View {
-        switch kind {
-        case .bilibili: BilibiliAccountView(opensSource: true)
-        case .douyin: DouyinAccountView()
-        case .source(let signIn): SourceAccountView(signIn: signIn)
-        }
-    }
-}
 
-extension CloudProvider {
-    /// Forgets the drive's sign-in, and the copy a plugin kept of it, then restarts plugin sessions.
-    @MainActor static func signOut(_ provider: CloudProvider) {
-        var accounts = (try? CloudDriveAccounts.load()) ?? CloudDriveAccounts()
-        provider.clear(&accounts)
-        EmbeddedJarHost.forgetPluginSignIns(provider.pluginFiles)
-        try? accounts.save()
-        #if os(macOS)
-        // The Mac's plugin hosts keep sessions with the old sign-in; elsewhere plugins read it on their next request.
-        Task {
-            await LocalJarHost.shared.reloadCloudAccounts()
-            await EmbeddedJarHost.shared.reloadCloudAccounts()
-        }
-        #endif
-    }
-}
 
 // MARK: Metrics
 
@@ -2007,16 +1591,13 @@ struct DeferredMenuItems<Content: View>: View {
 /// A part of the library on a page of its own, pushed from the overview on iPhone, iPad and Mac. The raw values are
 /// `LibraryFilter`'s, so `store.sourcesAnchor` names a page as it named a chip, and `-qaScrollTo`'s.
 enum SourcesPage: String, CaseIterable, Identifiable, Hashable {
-    case subscriptions, off, drives, local, accounts, live, music, manga, novels, rss, manage
+    case subscriptions, off, music, manga, novels, rss, manage
     var id: String { rawValue }
     var title: String {
         switch self {
         case .subscriptions: L10n.text("Subscriptions")
         case .off: L10n.text("Turned Off")
-        case .drives: L10n.text("Cloud Drives")
-        case .local: L10n.text("Local Files")
-        case .accounts: L10n.text("Accounts")
-        case .live: L10n.text("Live TV")
+
         case .music: L10n.text("Music")
         case .manga: L10n.text("Manga")
         case .novels: L10n.text("Novels")
@@ -2029,10 +1610,7 @@ enum SourcesPage: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .subscriptions: "k-rss-orange"
         case .off: "k-pause-orange"
-        case .drives: "k-cloud-blue"
-        case .local: "k-folder-blue"
-        case .accounts: "k-user-round-indigo"
-        case .live: "k-radio-tower-red"
+
         case .music: "k-music-pink"
         case .manga: "k-book-open-orange"
         case .novels: "k-book-green"
@@ -2045,10 +1623,7 @@ enum SourcesPage: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .subscriptions, .rss: Color(red: 0.97, green: 0.42, blue: 0.24)
         case .off, .manage: .gray
-        case .drives: Color(red: 0.24, green: 0.60, blue: 0.97)
-        case .local: Color(red: 0.16, green: 0.68, blue: 0.68)
-        case .accounts: Color(red: 0.60, green: 0.42, blue: 0.94)
-        case .live: Color(red: 0.94, green: 0.31, blue: 0.33)
+
         case .music: Color(red: 0.95, green: 0.36, blue: 0.60)
         case .manga: Color(red: 0.98, green: 0.58, blue: 0.20)
         case .novels: Color(red: 0.32, green: 0.70, blue: 0.46)
@@ -2137,7 +1712,7 @@ private struct OverviewHeader: View {
                 HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(L10n.text("Add Your First Source")).font(LibraryFont.title2.weight(.bold))
-                        Text(L10n.text("Paste a LumaBox subscription or an M3U playlist, or connect a cloud drive."))
+                        Text(L10n.text("Paste a LumaBox subscription to add a source."))
                             .font(LibraryFont.subheadline).foregroundStyle(.white.opacity(0.78))
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -2458,7 +2033,6 @@ private struct LibraryHero: View {
     @Environment(Store.self) private var store
     let sourceCount: Int
     let subscriptionCount: Int
-    let liveCount: Int
     let drivesConnected: Int
     /// The sources, to count the ones not responding here rather than in the page: every answer a source gives can change
     /// that count, and read by the page it rebuilt the whole Sources page each time, which jumped where it was scrolled
@@ -2528,13 +2102,12 @@ private struct LibraryHero: View {
 
     private var summary: String {
         guard sourceCount > 0 || subscriptionCount > 0 || drivesConnected > 0 else {
-            return L10n.text("Paste a LumaBox subscription or an M3U playlist, or connect a cloud drive.")
+            return L10n.text("Paste a LumaBox subscription address to add your first source.")
         }
         var parts: [String] = []
         if sourceCount > 0 {
             parts.append(subscriptionCount == 1 ? L10n.text("1 subscription") : L10n.text("%lld subscriptions", subscriptionCount))
         }
-        if liveCount > 0 { parts.append(L10n.text("%lld live playlists", liveCount)) }
         if drivesConnected > 0 { parts.append(drivesConnected == 1 ? L10n.text("1 drive connected") : L10n.text("%lld drives connected", drivesConnected)) }
         return parts.joined(separator: " · ")
     }
@@ -2785,24 +2358,23 @@ private struct SubscriptionCard: View {
     @ViewBuilder private var row: some View {
         let ink = FocusInk(focused: focused)
         let copy = store.documents[entry.address]
-        let live = copy.map { $0.sites.isEmpty && !$0.lives.isEmpty } == true
         HStack(alignment: .center, spacing: 14) {
             #if !os(tvOS)
             if let selection { SelectionMark(selected: selection) }
             #endif
-            GlyphTile(symbol: live ? "k-radio-tower-pink" : "k-clapperboard-indigo",
-                      tint: entry.enabled ? (live ? .pink : Brand.indigo) : .secondary, size: LibraryMetrics.icon, bold: true)
+            GlyphTile(symbol: "k-clapperboard-indigo",
+                      tint: entry.enabled ? Brand.indigo : .secondary, size: LibraryMetrics.icon, bold: true)
             StatusPlacement {
                 VStack(alignment: .leading, spacing: 6) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(name.title).font(LibraryFont.headline).foregroundStyle(ink.primary)
                             .lineLimit(1).truncationMode(.middle)
-                        Text(detail(live: live, loaded: copy != nil)).font(LibraryFont.caption).foregroundStyle(ink.secondary)
+                        Text(detail(loaded: copy != nil)).font(LibraryFont.caption).foregroundStyle(ink.secondary)
                             .lineLimit(1).truncationMode(.middle)
                     }
                     // The name and file are cut to fit, so they don't decide where the status goes.
                     .frame(minWidth: 0, idealWidth: 0, alignment: .leading)
-                    if let copy, !copy.sites.isEmpty || !copy.lives.isEmpty {
+                    if let copy, !copy.sites.isEmpty {
                         HStack(spacing: 12) {
                             if !copy.sites.isEmpty { count(L10n.text("%lld sources", copy.sites.count), symbol: "l-grid", ink: ink) }
                         }
@@ -2844,14 +2416,13 @@ private struct SubscriptionCard: View {
     }
 
     /// What kind of list it is, and its file (or, for a named one, where it lives).
-    private func detail(live: Bool, loaded: Bool) -> String {
+    private func detail(loaded: Bool) -> String {
         var parts: [String] = entry.note.isEmpty ? [] : [entry.note]
         if ImportedFiles.isImported(entry.address) {
             return (parts + [L10n.text("Added from a file")]).joined(separator: " · ")
         }
         if loaded {
-            parts.append(live ? L10n.text("Live playlist")
-                : SubscriptionFiling.isTelegramChannel(store.documents[entry.address]) ? L10n.text("Telegram channel") : L10n.text("LumaBox subscription"))
+            parts.append(SubscriptionFiling.isTelegramChannel(store.documents[entry.address]) ? L10n.text("Telegram channel") : L10n.text("LumaBox subscription"))
         }
         if let file = name.file { parts.append(file) } else if let host = URL(string: entry.address)?.host() { parts.append(host) }
         return parts.joined(separator: " · ")
@@ -3308,72 +2879,7 @@ private struct KubaiGlyph: View {
     }
 }
 
-extension CloudProvider {
-    /// The drive's Kubai artwork on its tile (Assets.xcassets/Kubai).
-    var kubai: String {
-        switch self {
-        case .quark: "k-cloud-blue"
-        case .uc: "k-hard-drive-orange"
-        case .pan115: "k-archive-mint"
-        case .tianyi: "k-cloud-sun-red"
-        case .pan123: "k-database-green"
-        case .guangya: "k-sun-yellow"
-        case .yun139: "k-cloud-teal"
-        case .baidu: "k-cloud-indigo"
-        case .aliyun: "k-package-purple"
-        case .xunlei: "k-zap-cyan"
-        }
-    }
-    /// The drive whose files a signed-in tile opens. Every drive has one (XunleiFilesTests.everyCloudDriveCardBrowses).
-    var filesDrive: CloudFilesDrive {
-        switch self {
-        case .quark: .quark
-        case .uc: .uc
-        case .pan115: .pan115
-        case .tianyi: .tianyi
-        case .pan123: .pan123
-        case .guangya: .guangya
-        case .yun139: .yun139
-        case .baidu: .baidu
-        case .aliyun: .aliyun
-        case .xunlei: .xunlei
-        }
-    }
-}
 
-/// A cloud drive: its mark, its name, and whether it's connected.
-private struct DriveTile: View {
-    let provider: CloudProvider
-    let signedIn: Bool
-    var body: some View {
-        ConnectTile(title: provider.name, status: L10n.text(signedIn ? "Connected" : "Sign In"), connected: signedIn, tint: provider.tint) {
-            GlyphTile(symbol: provider.kubai, tint: provider.tint, size: LibraryMetrics.tileIcon)
-        }
-        .accessibilityValue(L10n.text(signedIn ? "Signed In" : "Not Signed In"))
-    }
-}
-
-/// A platform account: Bilibili's mark, Douyin's note, or a source's monogram, and who is signed in.
-private struct AccountTile: View {
-    let account: LibraryAccount
-    var body: some View {
-        ConnectTile(title: account.title, status: account.summary, connected: account.signedIn, tint: tint) { icon }
-    }
-    private var tint: Color {
-        switch account.kind {
-        case .bilibili: BilibiliMark.pink
-        case .douyin: Color(red: 0.15, green: 0.85, blue: 0.85)
-        case .source: MonogramIcon.tint(for: account.title)
-        }
-    }
-    @ViewBuilder private var icon: some View {
-        switch account.kind {
-        case .bilibili: GlyphTile(symbol: "k-tv-pink", tint: BilibiliMark.pink, size: LibraryMetrics.tileIcon)
-        case .douyin: GlyphTile(symbol: "k-music-slate", tint: .primary, size: LibraryMetrics.tileIcon)
-        case .source: GlyphTile(symbol: "k-user-round-indigo", tint: tint, size: LibraryMetrics.tileIcon)
-        }
-    }
-}
 
 /// A compact tile for something to connect: its icon, its name, and a status line that turns green with a check once
 /// it's connected. Not connected, the icon is muted and the tile carries only a hint of its colour.
@@ -3529,7 +3035,6 @@ struct AddSourceSheet: View {
     @FocusState private var focused: Bool
     @State private var text = ""
     @State private var choosesFile = false
-    @State private var server: AListServer?
     @State private var failure: String?
     @State private var adding = false
     /// The page this is to `ImportConflictDialog`: a question about a picked file's name shows here only (#1682).
@@ -3628,7 +3133,6 @@ struct AddSourceSheet: View {
                 }
             }
         }
-        .sheet(item: $server) { AListServerForm(server: $0, saved: {}) }
         // The check the viewer asked for found failing sources or live playlists (#3216): they pick what to import, one
         // held subscription after another. Links that failed to load stay in the box; the sheet closes when none did.
         .heldImportReview(store, presenter: presenter)
@@ -3697,7 +3201,7 @@ struct AddSourceSheet: View {
                 .disabled(adding || store.importing)
                 .accessibilityIdentifier("sources.add.check")
             }
-            Text(L10n.text("Asks each source and live playlist first; when any don't respond or can't be checked, you choose what to import. Files and links from other devices import as they are."))
+            Text(L10n.text("Asks each source first; when any don't respond or can't be checked, you choose what to import. Files and links from other devices import as they are."))
                 .font(LibraryFont.footnote).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 14)
@@ -3748,7 +3252,7 @@ struct AddSourceSheet: View {
     private var hint: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(L10n.text("Paste any of these links; LumaBox works out what it is."))
-            Text(L10n.text("LumaBox · M3U · Venera · Legado · LX Music · AList · AngelLive · RSS · Podcasts"))
+            Text(L10n.text("LumaBox · Venera · Legado · LX Music · RSS · Podcasts"))
         }
         .font(LibraryFont.footnote).foregroundStyle(.secondary)
     }
@@ -3799,7 +3303,7 @@ struct AddSourceSheet: View {
                     AddSheetRow(symbol: "doc.badge.plus", tint: .orange, title: L10n.text("Add from File…"), opensPage: false)
                 }
                 .disabled(adding || store.importing)
-                .help(L10n.text("A LumaBox JSON subscription, an M3U or TXT live playlist, Python (.py) and JavaScript (.js) spiders, or a local novel (TXT, EPUB or PDF), several at once."))
+                .help(L10n.text("A LumaBox JSON subscription, Python (.py) and JavaScript (.js) spiders, or a local novel (TXT, EPUB or PDF), several at once."))
                 .accessibilityIdentifier("sources.add.file")
                 AddSheetDivider()
                 // A phone on the same network pastes the address into a page this device serves (#3719).
@@ -3808,18 +3312,7 @@ struct AddSourceSheet: View {
                 }
                 .disabled(adding || store.importing)
                 .accessibilityIdentifier("sources.add.lan")
-                AddSheetDivider()
-                Button { server = AListServer(name: "", address: "") } label: {
-                    AddSheetRow(symbol: "server.rack", tint: .blue, title: L10n.text("Media Server"), opensPage: false)
                 }
-                .help(L10n.text("AList, WebDAV, Emby, Plex or fnOS, shown in Cloud Files"))
-                if store.extrasUnlocked {
-                    AddSheetDivider()
-                    NavigationLink { LivePluginsView() } label: {
-                        AddSheetRow(symbol: "dot.radiowaves.left.and.right", tint: .red, title: L10n.text("Live Plugins"), opensPage: true)
-                    }
-                }
-            }
             // A spider made into a private script to share, without the CLI (#6264).
             if store.extrasUnlocked {
                 AddSheetCard {
@@ -3894,7 +3387,7 @@ struct ImportReviewSheet: View {
 
     private var failingSites: [SubscriptionImportCheck.SiteResult] { pending.report.sites.filter { $0.status == .failed } }
     private var uncheckedNames: [String] {
-        pending.report.uncheckedSites.map(\.name) + pending.report.uncheckedLives.map(\.name)
+        pending.report.uncheckedSites.map(\.name)
     }
     private var canImportVerified: Bool { SubscriptionImportCheck.canImportVerifiedOnly(pending.report) }
 
@@ -3918,16 +3411,6 @@ struct ImportReviewSheet: View {
                                     Spacer(minLength: 8)
                                     Text(reason(result.outcome)).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                                 }
-                            }
-                        }
-                        .padding(14)
-                        .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-                    if !pending.report.failingLives.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(L10n.text("Live Playlists Not Responding")).font(.subheadline.weight(.semibold))
-                            ForEach(Array(pending.report.failingLives.enumerated()), id: \.offset) { row in
-                                Text(row.element.name).font(.callout).lineLimit(1)
                             }
                         }
                         .padding(14)
@@ -4174,7 +3657,7 @@ struct TVAddSourcePage: View {
         @Bindable var store = store
         let empty = store.subscriptionAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         TVSettingsSubpage(symbol: "plus.square.on.square", title: L10n.text("Add a Source"),
-                          subtitle: L10n.text("LumaBox JSON, M3U or TXT playlists, AList, Venera comics, Legado books, LX Music, AngelLive plugins, RSS and podcasts.")) {
+                          subtitle: L10n.text("LumaBox JSON, Venera comics, Legado books, LX Music, RSS and podcasts.")) {
             // Paste the address on a phone instead of typing it with the remote (#3719).
             TVSettingsSection(footer: L10n.text("Scan the code with your phone's camera, or open the address in a browser on a device on the same network.")) {
                 TVSettingsLink(title: L10n.text("Add from Another Device")) { LANAddView() }
@@ -4184,7 +3667,7 @@ struct TVAddSourcePage: View {
                 TVSettingsLink(title: L10n.text("Copy from iPhone or iPad")) { BackupReceiveView() }
             }
             TVSettingsSection(title: L10n.text("Address"), footer: store.importError ?? L10n.text("Type with the remote, or with your iPhone's keyboard when it offers to help.")) {
-                TVSettingsField(title: L10n.text("Subscription URL (LumaBox JSON, M3U or TXT)"), text: $store.subscriptionAddress)
+                TVSettingsField(title: L10n.text("Subscription URL (LumaBox JSON)"), text: $store.subscriptionAddress)
                 TVSettingsField(title: L10n.text("Name (optional)"), text: $store.subscriptionName)
                 TVSettingsAction(title: store.importing ? L10n.text("Importing…") : L10n.text("Add Subscription"), busy: store.importing) {
                     Task {
@@ -4223,7 +3706,6 @@ extension SubscriptionExtra {
         case .manga: "k-book-open-orange"
         case .novel: "k-book-green"
         case .lxSource: "k-music-pink"
-        case .livePlugin: "k-puzzle-purple"
         }
     }
 }

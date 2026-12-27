@@ -382,7 +382,7 @@ extension Store {
         case .video(let video): catalogClient(for: video) != nil
         case .episode(let episode): catalogClient(for: episode.video) != nil
         case .cloud(let file): CloudFiles.drive(key: file.driveKey) != nil
-        case .live, .music: false
+        case .music: false
         }
     }
 
@@ -399,7 +399,7 @@ extension Store {
         case .episode(let episode): play(episode)
         case .cloud(let file): play(file)
         case .video(let video): playTitle(video)
-        case .live, .music: break
+        case .music: break
         }
     }
 
@@ -576,7 +576,7 @@ struct VideoPlaylistSection: View {
         case .video: "film"
         case .episode: "play.rectangle"
         case .cloud: "cloud"
-        case .live, .music: "questionmark"
+        case .music: "questionmark"
         }
     }
 
@@ -586,7 +586,7 @@ struct VideoPlaylistSection: View {
         case .episode(let episode): [episode.episodeName, episode.video.sourceName].filter { !$0.isEmpty }.joined(separator: " · ")
         case .video(let video): video.sourceName
         case .cloud(let file): CloudFiles.drive(key: file.driveKey)?.name ?? file.driveKey
-        case .live, .music: ""
+        case .music: ""
         }
     }
 }

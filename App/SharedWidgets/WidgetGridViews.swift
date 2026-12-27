@@ -79,7 +79,7 @@ struct WidgetChannelGrid: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if family != .systemSmall || items.isEmpty {
-                Link(destination: WidgetLink.section(.live).url) {
+                Link(destination: WidgetLink.section(.home).url) {
                     WidgetHeader(title: strings.text("Live TV"), symbol: "antenna.radiowaves.left.and.right")
                 }
             }
@@ -106,7 +106,7 @@ struct WidgetChannelGrid: View {
         }
         .privacySensitive()
         .widgetCanvas(padding: family == .systemSmall ? 12 : 16)
-        .widgetURL(family == .systemSmall ? WidgetLink.section(.live).url : nil)
+        .widgetURL(family == .systemSmall ? WidgetLink.section(.home).url : nil)
     }
 
     private func tile(_ item: WidgetItem) -> some View {
@@ -127,7 +127,7 @@ struct WidgetChannelGrid: View {
             Text(item.title).font(.system(size: 10, weight: .medium)).lineLimit(1).foregroundStyle(.secondary)
         }
         return Group {
-            if family == .systemSmall { content } else { Link(destination: item.url ?? WidgetLink.section(.live).url) { content } }
+            if family == .systemSmall { content } else { Link(destination: item.url ?? WidgetLink.section(.home).url) { content } }
         }
     }
 }

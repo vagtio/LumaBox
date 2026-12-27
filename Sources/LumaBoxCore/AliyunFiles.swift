@@ -210,7 +210,7 @@ actor AliyunFiles {
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw TVError.http((response as? HTTPURLResponse)?.statusCode ?? 0)
         }
-        if let total = GuangyaFiles.total(http.value(forHTTPHeaderField: "Content-Range")) { return total }
+        if let total = CloudDriveLink.total(http.value(forHTTPHeaderField: "Content-Range")) { return total }
         guard http.statusCode == 200, http.expectedContentLength > 0 else { throw TVError.http(http.statusCode) }
         return Int(http.expectedContentLength)
     }

@@ -14,7 +14,6 @@ public enum CloudSources {
     static let version = 1
 
     nonisolated(unsafe) private static var document: Subscription?
-    nonisolated(unsafe) private static var livePlatforms: [LivePlatform] = []
     nonisolated(unsafe) private static var musicListing: CloudMusic.Listing?
     nonisolated(unsafe) private static var portScripts: [String: URL] = [:]
     private static let lock = NSLock()
@@ -23,15 +22,12 @@ public enum CloudSources {
     public static var current: Subscription? {
         get { lock.withLock { document } }
         set {
-            let platforms = (newValue?.raw["lumaboxLive"]?.array ?? []).compactMap { $0.object.flatMap(LivePlatform.init(json:)) }
             let listing = CloudMusic.Listing(json: newValue?.raw["lumaboxMusic"])
             let scripts = newValue.map(ports(in:)) ?? [:]
-            lock.withLock { document = newValue; livePlatforms = platforms; musicListing = listing; portScripts = scripts }
+            lock.withLock { document = newValue; musicListing = listing; portScripts = scripts }
         }
     }
 
-    /// Its live platforms (`lumaboxLive`).
-    static var platforms: [LivePlatform] { lock.withLock { livePlatforms } }
     /// Its music channels (`lumaboxMusic`).
     static var music: CloudMusic.Listing? { lock.withLock { musicListing } }
     /// Its ports of LumaBox spiders (`lumaboxPorts`, `LiteSites`).
@@ -68,7 +64,7 @@ extension Subscription {
     /// Adds only drives the viewer configured in Cloud Files.
     public func withCloudFiles() -> Subscription {
         let extra = CloudFilesSource.sites().filter { site in !sites.contains { $0.key == site.key } }
-        return Subscription(origin: origin, importedAt: importedAt, sites: sites + extra, lives: lives, raw: raw)
+        return Subscription(origin: origin, importedAt: importedAt, sites: sites + extra, raw: raw)
     }
 }
 

@@ -7,7 +7,7 @@ import ImageIO
 enum AppSection: String, CaseIterable, Identifiable, Hashable {
     /// `rss` is no longer a section of its own: RSS lives on the Sources page (Sources › RSS). The case stays so saved tab
     /// orders, launch pages, the assistant's "rss" page and QA's `-qaSection rss` still read; each leads to Sources › RSS.
-    case home = "Watch Now", discover = "Discover", live = "Live TV", music = "Music", manga = "Manga", novels = "Novels", rss = "RSS", search = "Global Search", sites = "Sources", files = "Cloud Files", favorites = "Favorites", history = "Playback History", downloads = "Downloads", settings = "Settings", more = "More"
+    case home = "Watch Now", discover = "Discover", music = "Music", manga = "Manga", novels = "Novels", rss = "RSS", search = "Global Search", sites = "Sources", files = "Cloud Files", favorites = "Favorites", history = "Playback History", downloads = "Downloads", settings = "Settings", more = "More"
     /// Messages from the website (App/Announcements.swift); only the phone lists it, in More.
     case messages = "Messages"
     /// Apple TV's sidebar item for the song playing, first while one is loaded; it opens the player.
@@ -20,7 +20,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
     case festival = "Holidays"
     var id: String { rawValue }
     /// Pages the app can open on: places one browses from, not Search, Settings or a folded tab (#1673).
-    static let launchChoices: [AppSection] = [.discover, .sites, .favorites, .history, .downloads]
+    static let launchChoices: [AppSection] = [.home, .sites, .favorites, .history, .downloads]
     /// The raw values are also saved settings and QA arguments, so the offline cache keeps its old one.
     var title: String { self == .downloads ? L10n.text("Offline Cache") : L10n.text(rawValue) }
     /// Where Software Update lives: Settings, or More when Settings is folded into it.
@@ -30,7 +30,6 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .home: "play.rectangle.fill"
         case .discover: "safari.fill"
         case .search: "magnifyingglass"
-        case .live: "dot.radiowaves.left.and.right"
         case .music: "music.note"
         case .manga: "book.fill"
         case .novels: "text.book.closed.fill"
@@ -166,7 +165,7 @@ struct RootView: View {
         // In the order set in Settings › Sidebar, without the sections switched off there (#5975).
         let sections = Festivals.shared.placing(store.sidebarLayout.shown(hiding: store.hiddenSections))
         #else
-        let sections = Festivals.shared.placing([AppSection.discover, .live, .music, .manga, .novels, .sites, .files, .history, .favorites, .downloads, .incognito, .settings]
+        let sections = Festivals.shared.placing([AppSection.home, .music, .manga, .novels, .sites, .files, .history, .favorites, .downloads, .incognito, .settings]
             .filter { !store.hiddenSections.contains($0) })
         #endif
         #if os(tvOS)
@@ -190,8 +189,8 @@ struct RootView: View {
     #endif
     /// A message from the website waits while a video plays or another alert or sheet is up.
     private var messageWaits: Bool {
-        var busy = store.playing != nil || store.error != nil || updates.sheet != nil || updates.message != nil || PluginSignIn.shared.prompt != nil
-            || DriveAccessPrompt.shared.request != nil
+        var busy = store.playing != nil || store.error != nil || updates.sheet != nil || updates.message != nil
+
         #if os(tvOS)
         busy = busy || store.music.presentsPlayer
         #endif
@@ -273,10 +272,6 @@ struct RootView: View {
         .onChange(of: Festivals.shared.tab) { _, tab in
             if tab == nil && store.section == .festival { store.section = .home }
         }
-        // A Baidu or Aliyun line waiting for its plugin's sign-in code to be scanned.
-        .sheet(item: Binding(get: { PluginSignIn.shared.prompt }, set: { if $0 == nil { PluginSignIn.shared.dismiss() } })) {
-            PluginSignInView(prompt: $0)
-        }
         #if os(tvOS)
         .fullScreenCover(isPresented: Binding(get: { store.music.presentsPlayer }, set: { store.music.presentsPlayer = $0 })) { MusicPlayerScreen() }
         #endif
@@ -292,8 +287,6 @@ struct RootView: View {
         .updatePresentation(updates, playing: store.playing != nil)
         .announcementPresentation(announcements, blocked: messageWaits)
         .modifier(StoreErrorAlert())
-        // A source's first read of a drive sign-in: may its subscription use it?
-        .driveAccessDialog()
         #if os(iOS)
         // Now Playing covers this on iPhone and iPad, so it asks while it is open.
         .musicPlaylistPrompts(active: !store.music.presentsPlayer).modifier(MusicPlaylistToastHost(active: !store.music.presentsPlayer, bottomPadding: 96))
@@ -730,7 +723,7 @@ struct SectionPage: View {
         #if os(macOS)
         // The Mac's panel opens beside any page, so every page has the toolbar's sparkles. No page draws a toolbar band:
         // its buttons float over the page, as on Discover. Watch Now and Discover set their own, for their heroes.
-        if section == .home || section == .discover { marked }
+        if section == .home { marked }
         else { marked.bandlessToolbar() }
         #else
         marked
@@ -741,15 +734,14 @@ struct SectionPage: View {
     @ViewBuilder private var page: some View {
         switch section {
         case .home: HomeView()
-        case .discover: DiscoverView()
+        case .discover: EmptyView()
         case .search: GlobalSearchView()
-        case .live: LiveView()
         case .music: MusicView()
         case .manga: MangaView()
         case .novels: NovelView()
         case .rss: FeedView()
         case .sites: SourcesLibraryView()
-        case .files: CloudFilesView()
+        case .files: EmptyView()
         case .favorites: FavoritesView()
         case .downloads: DownloadsView()
         case .history: PlaybackHistoryView()
@@ -906,7 +898,7 @@ private struct MacSidebar: View {
     /// The section on screen was chosen again: setting the same section changes nothing, so the pushed pages stayed.
     let reselect: () -> Void
     private var groups: [(title: String, items: [AppSection])] {
-        let groups: [(title: String, items: [AppSection])] = [(L10n.text("Browse"), [.discover, .live, .music, .manga, .novels, .sites, .files]),
+        let groups: [(title: String, items: [AppSection])] = [(L10n.text("Browse"), [.home, .music, .manga, .novels, .sites, .files]),
                                                              (L10n.text("Library"), [.history, .favorites, .downloads, .incognito, .settings])]
         #if DEBUG
         // QA: `-qaAllSections 1` lists every section the sidebar can show (Cloud Files is never listed), for screenshots.
@@ -1019,7 +1011,6 @@ extension AppSection {
         case .home: "rectangle-horizontal-play"
         case .discover: "compass"
         case .search: "search"
-        case .live: "live"
         case .music: "music"
         case .manga: "book-open"
         case .novels: "book-text"

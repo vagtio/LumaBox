@@ -34,7 +34,7 @@ extension PlaybackHistory {
     /// later season stays its own show). Nil for lines that never fold: Cloud Files and podcasts, whose names are files
     /// and episodes, listening sources, whose songs share names across artists, and a name with nothing to match.
     nonisolated static func showKey(_ context: PlaybackHistoryContext) -> String? {
-        guard context.sourceKey != CloudFiles.sourceKey, context.sourceKey != PodcastLibrary.sourceKey,
+        guard context.sourceKey != CloudFiles.sourceKey,
               !AudioSources.isCandidate(name: context.sourceName, api: "") else { return nil }
         let name = String(context.videoName.prefix(showNameLimit))
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
